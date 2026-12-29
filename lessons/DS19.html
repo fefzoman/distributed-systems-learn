@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">How do just two retries at each of three layers turn 12 operations into 324 calls?</p></header>
+<section class="chapter" aria-labelledby="DS19-mechanism"><h3 id="DS19-mechanism">Mechanism and worked trace</h3>
+<p>Assume the API tries a worker three times; each worker tries a client three times; each client sends up to three store requests. With all attempts used, one top-level request leads to 3×3×3=27 leaf calls. Twelve requests cause 324 attempts. If the dependency can handle 60 in the same window, 264 attempts are beyond nominal capacity. Two retries means three total attempts; adding retry counts as 2+2+2 substantially understates the worst case.</p>
+<p>Now add feedback. A slow leaf makes mid-layer waiters hold connections and threads longer; queues fill, latency rises, and more calls time out and send new requests. That traffic makes the dependency slower still. The failing pool can also exhaust shared capacity needed by healthy requests. A timeout without cancellation may count a request as finished at the caller while it still consumes downstream capacity. Record attempts per original operation, in-flight work, queue age, first failures and traffic accepted by the independent verifier.</p>
+<p>With a single decision point there is a clear place to bound retries and impose a retry budget. In the repair control here automatic retries are disabled, so only 12 attempts reach the leaf. This contains load but does not itself restore success; after recovery, selectively permit low-rate, jittered retries that fit total deadlines and only for safe replay. Isolate healthy pools, reduce offered work during mitigation, and restore load gradually after verified recovery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS19-lab"><h3 id="DS19-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py cascade
+python3 labs/models.py cascade --fault
+python3 labs/models.py cascade</code></pre>
+<p>No retries sends 12 leaf attempts; stacked retries send 324, 264 above capacity 60. If the leaf records more than 12 when retries are disabled and offered load is 12, find hidden retries or duplicate submissions. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS19-assess"><h3 id="DS19-assess">Transfer the result</h3>
+<p>Two layers allow two total attempts and the third allows one. For 12 callers and capacity 60, is there guaranteed headroom?</p>
+<details data-object="disclosure" data-source="DS19-transfer"><summary>Worked answer</summary><p>The modeled ceiling is 2×2×1×12=48, giving 12 nominal headroom only under the assumed window and service capacity. Slowdown or synchronized bursts can still overload the leaf.</p></details>
+<p><strong>Evidence to keep:</strong> The leaf attempt ratio, nominal excess, and a containment action distinct from recovery.</p>
+<p><strong>Next:</strong> After the service stabilizes, reconcile what it delivered instead of assuming attempts equal good intervals.</p>
+</section>

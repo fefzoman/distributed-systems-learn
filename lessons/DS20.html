@@ -1,0 +1,20 @@
+<header class="hero"><p class="lede">How can ten rows totaling 55 still be the wrong result?</p></header>
+<section class="chapter" aria-labelledby="DS20-mechanism"><h3 id="DS20-mechanism">Mechanism and worked trace</h3>
+<p>Reconciliation compares a source expectation with independently observed output. Compare <strong>multiplicity</strong> and value for each key, not just count and sum. For example, exchange the amounts of two distinct keys (1 and 2): the total stays 55 and the row count stays ten, but both values are wrong. The verifier uses multisets of (key, amount) so duplicates, omissions and conflicting amounts appear separately. Treat the input fixture as the independent source and the business ledger as one observation, not as the source of what was scheduled.</p>
+<p>The small-file check is separate: records 101, 102, 103, exactly one per line, any order. It sees a duplicate 102 and a missing 103. It cannot tell which interval a syntactically valid file belonged to. Match the source and interval from independent scheduling metadata; verify correct output visibility strictly before the next interval, not at the time the producer says it wrote the file. The optional <a data-sibling href="../C-lern/lessons/29-file-records.html#record-trace">C record trace</a> (<a href="https://github.com/fefzoman/c-learn/blob/6636a5ba70c8515a79b7ddb742b718fbc7d1a7db/lessons/29-file-records.html#L12">pinned source</a>) shows what the byte-level checker can and cannot conclude.</p>
+<p>At 4,320 scheduled opportunities, the 99.5% objective allows at most floor(0.005 × 4320) = 21 misses. Miss 21 leaves 4,299/4,320 ≈ 99.514%; miss 22 leaves 4,298/4,320 ≈ 99.491%. Do not compare rounded whole percents. A correct repair at 12:17 of the 12:00 opportunity can restore eventual data completeness, but it stays a miss against the 12:10 deadline; retain both timestamps. Replay by the original keys and keep original classifications separate from repaired state.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS20-lab"><h3 id="DS20-lab">Experiment</h3>
+<p>Repository root and Python 3.10+, five minutes. Predict the exact duplicate and omission, then check the replay repair with the separate source fixture.</p>
+<pre tabindex="0"><code>python3 labs/verify_output.py --records fixtures/records.txt
+python3 labs/verify_output.py --records fixtures/records-bad.txt
+python3 labs/verify_output.py --records fixtures/records.txt
+python3 labs/service.py replay</code></pre>
+<p>The first and third commands give two empty lists with exit 0. The negative control reports <code>missing: [b'103']</code>, <code>unexpected: [b'102']</code> and exits 1 (run commands separately). If the negative file passes, the checker is not enforcing multiplicity. The last command is the separate live replay with Docker/PostgreSQL 17; expect ten outputs, total 55, no additional effects and a conflict. It does not claim that fixture dates were delivered live in those calendar intervals. The file checks change nothing; the replay removes its own resources.</p>
+</section>
+<section class="chapter" aria-labelledby="DS20-assess"><h3 id="DS20-assess">Transfer the result</h3>
+<p>An independently visible file at exactly 12:10:00 passes the byte-level check for the 12:00 key. Do you credit the interval? What if a 22nd miss is later backfilled?</p>
+<details data-object="disclosure" data-source="DS20-transfer"><summary>Worked answer</summary><p>No. The visibility predicate uses strictly before 12:10. The backfill repairs eventual completeness but does not change the 22 historical misses; this window still breaches the 99.5% objective.</p></details>
+<p><strong>Evidence to keep:</strong> The bad-file exit status, per-key ledger reconciliation and exact 21/22 threshold.</p>
+<p><strong>Next:</strong> Measure restoration through independent verification, not through the backup program’s exit status.</p>
+</section>

@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">The receiver’s timestamp is five seconds earlier than the sender’s. Did the reply travel backward in time?</p></header>
+<section class="chapter" aria-labelledby="DS02-mechanism"><h3 id="DS02-mechanism">Mechanism and worked trace</h3>
+<p>DS01 gave us a local timeout and a separate store event. A clock reading is only useful when we know what it orders. <strong>Wall time</strong> names an instant on a civil timeline, so record the scheduled interval in UTC. Never compute the delivery key from the time a retry wakes up. NTP corrections, misconfigured clocks and machine restarts can all undermine comparisons across hosts. For elapsed waits within a process use a <strong>monotonic clock</strong>, which does not go backward when wall time is adjusted. Its origin is arbitrary; sending one host’s absolute monotonic value to another is meaningless.</p>
+<p>For causality, order events within each process and draw an edge from each send to its receive. Take the transitive closure: if the verifier reads after a receive which followed the store’s send, the send happens before the read. Two events with no path either way in this model are concurrent, even if one wall timestamp sorts first. A Lamport clock increments on local events and sends; on receive, set it to one more than the maximum of the local counter and the received counter. A sends with 5; B at 2 receives and becomes 6, even though the recorded wall stamps are 100 and 95. If C independently advances to 7, 6 &lt; 7 does not show B caused C. A tiebreaker can give a deterministic sort but cannot create a causal edge.</p>
+<p>Keep three columns in an incident trace: source/interval in UTC, local duration, and dependency or message ID. Across hosts, report uncertain clock error rather than inventing a chronology. The original <a href="https://lamport.azurewebsites.net/pubs/time-clocks.pdf">Lamport paper</a> formalizes this partial order.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS02-lab"><h3 id="DS02-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py clocks
+python3 labs/models.py clocks --fault
+python3 labs/models.py clocks</code></pre>
+<p>The synthetic wall readings stay 100 and 95, while local elapsed time is 2 and the causal edge has logical values 5 → 6. The fault increments B without merging A, yielding 5 → 3. A decreasing counter on a traced send/receive falsifies the rule. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS02-assess"><h3 id="DS02-assess">Transfer the result</h3>
+<p>B is already at 8 when it receives A’s message stamped 5. C independently reports 11. Which events are ordered, and can these values tell you if a 12:10 deadline was met?</p>
+<details data-object="disclosure" data-source="DS02-transfer"><summary>Worked answer</summary><p>B becomes 9, and A’s send precedes B’s receive. C’s 11 supplies no dependency. Use independent UTC visibility evidence (with clock error accounted for) for the deadline.</p></details>
+<p><strong>Evidence to keep:</strong> The wall-time inversion, the repaired edge, and one pair without a causal path.</p>
+<p><strong>Next:</strong> Use a real socket to see why waiting on that edge does not establish failure.</p>
+</section>

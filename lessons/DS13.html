@@ -1,0 +1,24 @@
+<header class="hero"><p class="lede">On which side of the business commit should you acknowledge a message?</p></header>
+<section class="chapter" aria-labelledby="DS13-mechanism"><h3 id="DS13-mechanism">Mechanism and worked trace</h3>
+<p>A Kafka topic contains ordered partitions. An offset identifies a position within one partition, not global time or a business identity. A consumer group saves its next position per partition. If position 42 is committed, the next group member normally resumes at 42, so offset 41 will not be delivered again through that cursor. Group ownership may change during rebalance; finishing offset 42 first does not make it safe to commit through 42 while 41 is incomplete.</p>
+<div class="scroll table-scroll obj-table" data-object="comparison" data-source="consumer-crashes" role="region" aria-label="Consumer crash matrix" tabindex="0"><table><caption>Crash matrix for record at offset 41</caption><thead><tr><th scope="col">Crash point</th><th scope="col">Group position</th><th scope="col">Ledger</th><th scope="col">Recovery</th></tr></thead><tbody>
+<tr><th scope="row">Before both</th><td>41</td><td>No effect</td><td>Redelivery can apply effect</td></tr>
+<tr><th scope="row">After early offset commit</th><td>42</td><td>No effect</td><td>Normal group resume skips it</td></tr>
+<tr><th scope="row">After ledger commit, before offset commit</th><td>41</td><td>One effect</td><td>Redelivery needs a stable key</td></tr>
+<tr><th scope="row">After both commits</th><td>42</td><td>One effect</td><td>Normal resume advances</td></tr>
+</tbody></table></div>
+<p>Commit the effect before the offset to avoid silent loss on that boundary, but plan for replay. Kafka transactions can make source offsets and writes to Kafka atomic within that Kafka workflow, with consumers configured to read committed outputs. An external PostgreSQL commit is not included just because you enable a producer setting. Read the <a href="https://kafka.apache.org/41/design/design/">Kafka 4.1 delivery semantics</a> and distinguish producer broker acknowledgements from consumer offsets and business effects.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS13-lab"><h3 id="DS13-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py delivery
+python3 labs/models.py delivery --fault
+python3 labs/models.py delivery</code></pre>
+<p>The late-ack trace redelivers with one protected effect; the early-ack crash reports redelivered=False and effects=0 despite next=42. If early ack yields an effect in this crash placement, the scenario did not stop between commits. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>From the root with Docker and the cached Redpanda Kafka-compatible image (<a href="https://docs.redpanda.com/streaming/26.2/reference/rpk/rpk-group/rpk-group-seek/">group offset reference</a>), run <code>python3 labs/components.py broker</code> (two minutes). This exercises a real Kafka protocol offset and explicit replay, without claiming Apache Kafka binaries or a live SQL/Kafka atomic transaction. The fresh topic uses offsets 0 and 1, unlike the model’s 41 and 42.</p>
+</section>
+<section class="chapter" aria-labelledby="DS13-assess"><h3 id="DS13-assess">Transfer the result</h3>
+<p>A worker finishes offset 20 while offset 19 remains unresolved in the same partition. Can it set next position 21?</p>
+<details data-object="disclosure" data-source="DS13-transfer"><summary>Worked answer</summary><p>Not safely: a crash then skips 19. Track the contiguous completed prefix and commit at most its successor. Keep durable identities so any intentionally reprocessed suffix is safe.</p></details>
+<p><strong>Evidence to keep:</strong> The crash matrix, modeled cursor/effect counts and live broker evidence if available.</p>
+<p><strong>Next:</strong> Define the stable ledger key used on redelivery.</p>
+</section>

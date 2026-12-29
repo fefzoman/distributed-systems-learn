@@ -1,0 +1,96 @@
+[
+  {
+    "name": "start, assessment anchor, and next lesson",
+    "steps": [
+      {
+        "op": "click",
+        "selector": "a.primary[href='#DS01']"
+      },
+      {
+        "op": "text",
+        "selector": "#DS01-title",
+        "value": "System models and partial failure"
+      },
+      {
+        "op": "click",
+        "selector": "a[href='#DS01-assess']"
+      },
+      {
+        "op": "click",
+        "selector": "section[aria-labelledby='DS01-assess'] summary"
+      },
+      {
+        "op": "text",
+        "selector": "section[aria-labelledby='DS01-assess'] details p",
+        "value": "new key bypasses the guard"
+      },
+      {
+        "op": "attribute",
+        "selector": "#DS01 footer a[rel=next]",
+        "name": "href",
+        "value": "#DS02"
+      }
+    ]
+  },
+  {
+    "name": "theme and progress",
+    "steps": [
+      {
+        "op": "click",
+        "selector": "#theme"
+      },
+      {
+        "op": "attribute",
+        "selector": "html",
+        "name": "data-theme",
+        "value": "dark"
+      },
+      {
+        "op": "click",
+        "selector": "#theme"
+      },
+      {
+        "op": "attribute",
+        "selector": "html",
+        "name": "data-theme",
+        "value": "light"
+      },
+      {
+        "op": "click",
+        "selector": ".mast a[href='#tracker']"
+      },
+      {
+        "op": "click",
+        "selector": "#done"
+      },
+      {
+        "op": "click",
+        "selector": ".brand"
+      },
+      {
+        "op": "attribute",
+        "selector": "#resume",
+        "name": "href",
+        "value": "#DS02-lab"
+      },
+      {
+        "op": "click",
+        "selector": ".mast a[href='#tracker']"
+      },
+      {
+        "op": "fill",
+        "selector": "#notes",
+        "value": "stored evidence"
+      },
+      {
+        "op": "value",
+        "selector": "#notes",
+        "value": "stored evidence"
+      },
+      {
+        "op": "click",
+        "selector": "#done"
+      }
+    ]
+  }
+]

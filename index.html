@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Distributed systems · Fieldnotes</title>
+<link rel="stylesheet" href="assets/course.css">
+<script src="assets/course.js" defer></script>
+<body>
+<a class="skip" href="#main">Skip to reading</a>
+<header class="mast"><a class="brand" href="#home">Fieldnotes <span>/</span> Distributed systems</a>
+<a href="#tracker">Progress</a><button id="theme" type="button" aria-pressed="false" hidden>Dark theme</button></header>
+<div class="layout">
+<aside><details id="contents" open><summary>Course contents</summary><nav aria-label="Full course"><p>Models & guarantees</p><ul>
+<li><a href="#DS01">DS01 · System models and partial failure </a></li>
+<li><a href="#DS02">DS02 · Time and ordering </a></li>
+<li><a href="#DS03">DS03 · Network uncertainty </a></li>
+<li><a href="#DS04">DS04 · Consistency </a></li>
+<li><a href="#DS05">DS05 · CAP and PACELC </a></li>
+<li><a href="#DS06">DS06 · Replication </a></li>
+</ul>
+<p>Distribution & coordination</p><ul>
+<li><a href="#DS07">DS07 · Partitioning and sharding (+)</a></li>
+<li><a href="#DS08">DS08 · Quorums and consensus (+)</a></li>
+<li><a href="#DS09">DS09 · Raft and leader election (+)</a></li>
+<li><a href="#DS10">DS10 · Locks, leases and fencing </a></li>
+</ul>
+<p>Effects & replay</p><ul>
+<li><a href="#DS11">DS11 · Transactions and isolation </a></li>
+<li><a href="#DS12">DS12 · 2PC and sagas (+)</a></li>
+<li><a href="#DS13">DS13 · Message delivery </a></li>
+<li><a href="#DS14">DS14 · Idempotency </a></li>
+<li><a href="#DS15">DS15 · Outbox and CDC </a></li>
+</ul>
+<p>Load & recovery</p><ul>
+<li><a href="#DS16">DS16 · Timeouts and retries </a></li>
+<li><a href="#DS17">DS17 · Backpressure </a></li>
+<li><a href="#DS18">DS18 · Circuit breakers and bulkheads </a></li>
+<li><a href="#DS19">DS19 · Cascading failures </a></li>
+<li><a href="#DS20">DS20 · Integrity and replay </a></li>
+<li><a href="#DS21">DS21 · Backup and restoration </a></li>
+<li><a href="#DS22">DS22 · Resilience testing </a></li>
+</ul></nav></details></aside>
+<main id="main" tabindex="-1">
+<article id="home"><header class="hero"><p class="eyebrow">Month 3 · Reliability engineering</p>
+<h1>One delivery, <em>despite failure</em></h1>
+<p class="lede">A data delivery runs every ten minutes. The worker times out. The customer still needs one correct, fresh result. Learn to reason about the guarantee from both sides of the write.</p>
+<p>For experienced data and platform engineers: bring Python, SQL, shell, processes, TCP and container fundamentals. No Go, server or network connection is needed to read. Begin with a Python model; add disposable components as evidence demands. <a href="README.md">Setup and verification</a>.</p>
+<p class="links"><a class="primary" href="#DS01">Start DS01</a> <a id="resume" href="#DS01-lab">Resume: DS01 experiment</a></p>
+</header>
+<section class="chapter" id="weeks"><h2>Intensive path by week</h2>
+<p>Use this index to prioritize numbered weeks, or follow the full-course contents including the further-study chapters marked +. Week 9 brings the deadline chapter forward.</p>
+<h3 id="week-9">Week 9</h3><ol><li><a href="#DS01">DS01 · System models and partial failure</a></li><li><a href="#DS02">DS02 · Time and ordering</a></li><li><a href="#DS03">DS03 · Network uncertainty</a></li><li><a href="#DS04">DS04 · Consistency</a></li><li><a href="#DS05">DS05 · CAP and PACELC</a></li><li><a href="#DS06">DS06 · Replication</a></li><li><a href="#DS16">DS16 · Timeouts and retries</a></li></ol>
+<h3 id="week-10">Week 10</h3><ol><li><a href="#DS10">DS10 · Locks, leases and fencing</a></li><li><a href="#DS11">DS11 · Transactions and isolation</a></li><li><a href="#DS13">DS13 · Message delivery</a></li><li><a href="#DS14">DS14 · Idempotency</a></li><li><a href="#DS15">DS15 · Outbox and CDC</a></li><li><a href="#DS20">DS20 · Integrity and replay</a></li><li><a href="#DS21">DS21 · Backup and restoration</a></li></ol>
+<h3 id="week-11">Week 11</h3><ol><li><a href="#DS17">DS17 · Backpressure</a></li><li><a href="#DS18">DS18 · Circuit breakers and bulkheads</a></li><li><a href="#DS19">DS19 · Cascading failures</a></li></ol>
+<h3 id="week-12">Week 12</h3><ol><li><a href="#DS22">DS22 · Resilience testing</a></li></ol></section></article>
+<article id="DS01" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS01-title"><p class="eyebrow">DS01 · Week 9</p><h2 id="DS01-title">System models and partial failure</h2><p><strong>Outcome:</strong> Draw API, queue, worker, store and verifier boundaries. Identify ambiguous outcomes.</p><p class="links"><a href="#DS01-lab">Experiment</a> <a href="#DS01-assess">Assessment</a></p><header class="hero">
+<p class="lede">The inventory worker timed out. Can you tell whether its write failed before you run it again?</p>
+</header>
+<section class="chapter" aria-labelledby="DS01-boundaries">
+<h3 id="DS01-boundaries">One opportunity, two attempts</h3>
+<p>A delivery opportunity is the pair <strong>(source, scheduled UTC interval)</strong>. At 12:00 UTC, inventory has one opportunity; an attempt is one execution for that opportunity. It gets its own ID even when it carries the same key. The next opportunity is 12:10. A delivery is good only if an independent reader can see the correct result strictly before 12:10. In the small-file exercise, correctness means precisely 101, 102 and 103, one per line, in any order. A perfect file from 11:50 is still stale; file contents alone are not freshness evidence.</p>
+<p>A system model names actors, what state each owns, and which events can fail separately. Here the API accepts work, the queue holds it, and a worker reads the queue and writes a durable store. A separate verifier reads the store or the externally visible result against the schedule. Acceptance by the API is not evidence of delivery. A worker can die while the store stays healthy; a store can commit while the reply path fails. This is <em>partial failure</em>, not an all-or-nothing failure of the system.</p>
+<figure id="DS01-boundary-figure" data-object="topology" data-source="delivery-ownership">
+<div class="scroll" role="region" tabindex="0" aria-label="Delivery ownership diagram">
+<svg class="obj-svg" viewBox="0 0 610 165" role="img" aria-labelledby="DS01-diagram-title DS01-diagram-desc">
+<title id="DS01-diagram-title">Who owns each step of delivery?</title>
+<desc id="DS01-diagram-desc">API enqueues work, queue delivers to worker, worker commits to store. The verifier reads the store independently of the worker reply.</desc>
+<defs><marker id="DS01-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>
+<g fill="var(--mint)" stroke="currentColor"><rect x="8" y="45" width="75" height="38"/><rect x="155" y="45" width="80" height="38"/><rect x="300" y="45" width="90" height="38"/><rect x="470" y="45" width="90" height="38"/><rect x="470" y="119" width="90" height="38"/></g>
+<g fill="none" stroke="currentColor" marker-end="url(#DS01-arrow)"><path d="M83 64H155"/><path d="M235 64H300"/><path d="M390 64H470"/><path d="M515 119V83"/></g>
+<g fill="currentColor" text-anchor="middle" font-size="13"><text x="46" y="69">API</text><text x="195" y="69">Queue</text><text x="345" y="69">Worker</text><text x="515" y="69">Store</text><text x="515" y="143">Verifier</text><text x="119" y="54">enqueue</text><text x="268" y="54">deliver</text><text x="430" y="54">commit</text><text x="560" y="105">read</text></g>
+</svg>
+</div>
+<figcaption>The verifier does not infer the store’s state from an acknowledgement on the worker’s path. Broker and external object output are distinct in the final exercise.</figcaption>
+</figure>
+<h3>Two indistinguishable histories</h3>
+<p>World A drops the first request before it changes state. World B commits it and drops the reply. In both worlds the caller observes exactly “timeout.” A timeout is a local decision to stop waiting, not a rollback command. Retrying without any guard leaves one effect in A and two in B. Not retrying leaves zero in A and one in B. No choice based solely on that observation can guarantee one effect in both worlds.</p>
+<p>Instead, bind the original effect and its identity together at the store. The retry checks whether that key already has an effect; if so it returns the previous result. In a real concurrent store, a pre-read alone is insufficient: two workers can simultaneously observe absence. Later chapters use a unique constraint and a transaction. This model uses a single in-memory list so you can see the ambiguity without a database or a scheduler. For a refresher on process failure versus suspension, see the optional <a data-sibling href="../linux/05-linux-processes.html#exercise-4--stop-resume-terminate-and-reap-your-child">Linux child-process exercise</a> (<a href="https://github.com/fefzoman/linux/blob/ca536db95bbcd011d5d1ea53d417cf435885128c/05-linux-processes.html#L675">pinned source</a>).</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS01-lab">
+<h3 id="DS01-lab">Experiment · Make both histories visible</h3>
+<p>From the repository root, with Python 3.10+ and no services, allow five minutes. Predict the caller’s first line and the verifier’s last line in each run. The dispatch is deterministic; no clock or sleeping is involved.</p>
+<pre tabindex="0"><code>python3 labs/ambiguity.py none
+python3 labs/ambiguity.py before
+python3 labs/ambiguity.py after
+python3 labs/ambiguity.py after --dedup</code></pre>
+<p>The control accepts attempt 1 and counts one. Both failure runs say <code>attempt=1 timeout</code> and <code>attempt=2 accepted</code>; the final count is one for <code>before</code> and two for <code>after</code>. The repaired run still times out, but the final count goes back to one. If the unguarded after-commit run counts one, the experiment is not exercising its negative control. No files or processes need cleanup. These are model observations, not a live durability test.</p>
+<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="README.md">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
+<pre tabindex="0"><code>python3 labs/postgres.py isolation</code></pre>
+<p>Expect <code>uncommitted=10 rollback=10</code>, a two-session lost update (11 instead of 12) and a repair (12). This real database test adds a boundary absent from the sequential model: neither session’s private observation forces concurrency to stop. The lab owns and removes its container. <a href="#DS11">DS11</a> explains the SQL interleaving and repeats it with a snapshot conflict.</p>
+</section>
+<section class="chapter" aria-labelledby="DS01-assess">
+<h3 id="DS01-assess">Transfer the result</h3>
+<p>A caller invents a fresh business key after each timeout. Does deduplication still work in world B? Can a successful retry establish that the file was on time?</p>
+<details data-object="disclosure" data-source="identity-transfer"><summary>Worked answer</summary><p>No on both counts. The new key bypasses the guard and admits a second effect. Neither a successful reply nor one stored row proves correct, independently visible output before the next interval.</p></details>
+<ul><li>Draw the five ownership boundaries and both histories.</li><li>Keep both timeout observations and the one/two/one effect counts.</li><li>Explain which two facts a fresh verification must establish: correctness and freshness.</li></ul>
+<p>Next, separate the schedule’s clock, your wait budget and the ordering implied by a causal trace.</p>
+</section>
+<footer class="links"><a href="#home">← Overview</a> <a href="#tracker" data-record="DS01">Record evidence</a> <a rel="next" href="#DS02">Next: DS02 →</a></footer></article>
+<article id="DS02" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS02-title"><p class="eyebrow">DS02 · Week 9</p><h2 id="DS02-title">Time and ordering</h2><p><strong>Outcome:</strong> Separate wall time, monotonic duration, causal ordering and logical clocks.</p><p class="links"><a href="#DS02-lab">Experiment</a> <a href="#DS02-assess">Assessment</a></p><header class="hero"><p class="lede">The receiver’s timestamp is five seconds earlier than the sender’s. Did the reply travel backward in time?</p></header>
+<section class="chapter" aria-labelledby="DS02-mechanism"><h3 id="DS02-mechanism">Mechanism and worked trace</h3>
+<p>DS01 gave us a local timeout and a separate store event. A clock reading is only useful when we know what it orders. <strong>Wall time</strong> names an instant on a civil timeline, so record the scheduled interval in UTC. Never compute the delivery key from the time a retry wakes up. NTP corrections, misconfigured clocks and machine restarts can all undermine comparisons across hosts. For elapsed waits within a process use a <strong>monotonic clock</strong>, which does not go backward when wall time is adjusted. Its origin is arbitrary; sending one host’s absolute monotonic value to another is meaningless.</p>
+<p>For causality, order events within each process and draw an edge from each send to its receive. Take the transitive closure: if the verifier reads after a receive which followed the store’s send, the send happens before the read. Two events with no path either way in this model are concurrent, even if one wall timestamp sorts first. A Lamport clock increments on local events and sends; on receive, set it to one more than the maximum of the local counter and the received counter. A sends with 5; B at 2 receives and becomes 6, even though the recorded wall stamps are 100 and 95. If C independently advances to 7, 6 &lt; 7 does not show B caused C. A tiebreaker can give a deterministic sort but cannot create a causal edge.</p>
+<p>Keep three columns in an incident trace: source/interval in UTC, local duration, and dependency or message ID. Across hosts, report uncertain clock error rather than inventing a chronology. The original <a href="https://lamport.azurewebsites.net/pubs/time-clocks.pdf">Lamport paper</a> formalizes this partial order.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS02-lab"><h3 id="DS02-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py clocks
+python3 labs/models.py clocks --fault
+python3 labs/models.py clocks</code></pre>
+<p>The synthetic wall readings stay 100 and 95, while local elapsed time is 2 and the causal edge has logical values 5 → 6. The fault increments B without merging A, yielding 5 → 3. A decreasing counter on a traced send/receive falsifies the rule. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS02-assess"><h3 id="DS02-assess">Transfer the result</h3>
+<p>B is already at 8 when it receives A’s message stamped 5. C independently reports 11. Which events are ordered, and can these values tell you if a 12:10 deadline was met?</p>
+<details data-object="disclosure" data-source="DS02-transfer"><summary>Worked answer</summary><p>B becomes 9, and A’s send precedes B’s receive. C’s 11 supplies no dependency. Use independent UTC visibility evidence (with clock error accounted for) for the deadline.</p></details>
+<p><strong>Evidence to keep:</strong> The wall-time inversion, the repaired edge, and one pair without a causal path.</p>
+<p><strong>Next:</strong> Use a real socket to see why waiting on that edge does not establish failure.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS01">← Previous: DS01</a> <a href="#tracker" data-record="DS02">Record evidence</a> <a rel="next" href="#DS03">Next: DS03 →</a></footer></article>
+<article id="DS03" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS03-title"><p class="eyebrow">DS03 · Week 9</p><h2 id="DS03-title">Network uncertainty</h2><p><strong>Outcome:</strong> Compare delayed, dropped and refused requests. Explain the limits of timeout-based failure detection.</p><p class="links"><a href="#DS03-lab">Experiment</a> <a href="#DS03-assess">Assessment</a></p><header class="hero"><p class="lede">When a client sees a timeout, which part of the network actually failed?</p></header>
+<section class="chapter" aria-labelledby="DS03-mechanism"><h3 id="DS03-mechanism">Mechanism and worked trace</h3>
+<p>A connection refusal is a transport-level result: the attempted socket connection was rejected. It is not an HTTP error and not proof about another endpoint or earlier attempt. A connection can also succeed yet produce end-of-stream (EOF) before an application reply. At that point the server may have written the data. TCP acknowledges bytes at the transport layer, not business commits. A packet black hole may produce neither a prompt refusal nor EOF; if a deadline expires first, the client merely observed no reply in its window.</p>
+<p>At t=0 connect; at t=1 send; at t=2 the listener records the effect. If the listener sends at t=3 the control succeeds. If its reply is held past the caller’s t=5 cutoff, the caller reports timeout, although the listener’s effect is true. If the listener closes instead without sending, the caller sees EOF and the effect is still true. Refuse a new connection before any listener receives bytes, and our local fixture has no effect. That last inference depends on isolation and this single attempt; production clients may have retried elsewhere.</p>
+<p>In a container, <code>127.0.0.1</code> refers to that container’s network namespace, not the host’s. See the optional <a data-sibling href="../k8s-learn/modules/control-loop/linux-and-containers/index.html#web-process">first listener experiment</a> (<a href="https://github.com/fefzoman/k8s-learn/blob/559ecb06e73640fa4d136bbbf33e07d1f1364c44/modules/control-loop/linux-and-containers/index.html#L46-L53">pinned source</a>). For controlled latency at a transport hop, <a href="https://github.com/Shopify/toxiproxy">Toxiproxy</a> inserts a TCP proxy with named rules called toxics; downstream means server-to-client. The EOF control here closes a connection: it is not silent packet loss. Neither test lets you distinguish an arbitrarily slow healthy node from a failed one without more assumptions.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS03-lab"><h3 id="DS03-lab">Experiment</h3>
+<p>Repository root, Python 3.10+, three minutes. The script binds an ephemeral loopback port; predict the caller result and server evidence separately.</p>
+<pre tabindex="0"><code>python3 labs/network.py ok
+python3 labs/network.py delay
+python3 labs/network.py drop
+python3 labs/network.py refused
+python3 labs/network.py ok</code></pre>
+<p>Expect client replies <code>reply</code>, <code>timeout</code>, <code>EOF</code>, <code>refused</code>, <code>reply</code>. Only refused has <code>server-effect=False</code>. A reply in delay mode would falsify the held-response setup; an absent effect there needs investigation of thread scheduling or the send. Removing the injection restores the reply. The script closes both sockets and joins its own thread. For a separately isolated proxy test with cached images, use <code>python3 labs/components.py proxy</code> (setup in README); expect direct response, delayed proxy timeout, then successful response after removing the toxic.</p>
+</section>
+<section class="chapter" aria-labelledby="DS03-assess"><h3 id="DS03-assess">Transfer the result</h3>
+<p>An operator reaches the verifier but the worker times out on a commit. Can the operator conclude that the primary is down? What observation would resolve this one key?</p>
+<details data-object="disclosure" data-source="DS03-transfer"><summary>Worked answer</summary><p>No. The worker may be using another path or a tight deadline. Check the authoritative result for that key from a known read contract, not just reachability.</p></details>
+<p><strong>Evidence to keep:</strong> The four client outcomes and the corresponding server evidence; record proxy evidence separately if run.</p>
+<p><strong>Next:</strong> A read may itself be stale. Decide which version a verifier is allowed to see.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS02">← Previous: DS02</a> <a href="#tracker" data-record="DS03">Record evidence</a> <a rel="next" href="#DS04">Next: DS04 →</a></footer></article>
+<article id="DS04" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS04-title"><p class="eyebrow">DS04 · Week 9</p><h2 id="DS04-title">Consistency</h2><p><strong>Outcome:</strong> Test stale reads, read-your-writes and monotonic reads against a delayed replica model.</p><p class="links"><a href="#DS04-lab">Experiment</a> <a href="#DS04-assess">Assessment</a></p><header class="hero"><p class="lede">Why does refreshing a dashboard sometimes move it backward, after you already saw the write?</p></header>
+<section class="chapter" aria-labelledby="DS04-mechanism"><h3 id="DS04-mechanism">Mechanism and worked trace</h3>
+<p>A consistency guarantee constrains what a history of reads and writes may return. <strong>Linearizability</strong> requires operations to behave as though each happened at a single point between invocation and response, respecting real-time precedence for nonoverlapping operations. <strong>Eventual convergence</strong> says replicas agree if writes stop and updates are delivered; it does not bound how long that takes. A read of v1 immediately after an acknowledged v2 can be lawful under convergence but not in a linearizable single-key history.</p>
+<p>Give a session a minimum version, sometimes called a watermark. It writes v2 at the leader and gets a token; it must not read below v2 afterward (<strong>read-your-writes</strong>). Another session that merely observed v2 must not later see v1 (<strong>monotonic reads</strong>). These are different promises: one follows a write, the other follows any read. In both cases the client can send the highest relevant version along with its next request. If the chosen replica only has v1, wait until it has applied v2 or route to an authoritative source that can satisfy the floor. Returning v1 is not a graceful fallback under either promise.</p>
+<p>A third session without a floor can still read v1 in this design, so enforcing a session floor is not proof of global linearizability. Never treat an event timestamp from another machine as the same thing as the storage system’s applied version. A watermark only makes sense within a version domain with no forks (or with a protocol for comparing versions across terms).</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS04-lab"><h3 id="DS04-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py replica
+python3 labs/models.py replica --fault
+python3 labs/models.py replica</code></pre>
+<p>The control reports <code>writer=wait returning-reader=wait newcomer=1 after-catchup=2</code>. The writer earlier wrote 2; the returning reader earlier saw 2; the newcomer has neither dependency. Dropping the floor returns 1 for both protected clients. Returning 1 with the floor still attached falsifies the promise for that client. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS04-assess"><h3 id="DS04-assess">Transfer the result</h3>
+<p>Session S reads v4 from the leader but never wrote anything. A replica at v3 offers a fast answer. Which promise applies? Would protecting S alone make the store linearizable?</p>
+<details data-object="disclosure" data-source="DS04-transfer"><summary>Worked answer</summary><p>Monotonic reads applies even without a write. Route or wait to satisfy floor 4. Other sessions may read stale data following a completed write, so this alone does not establish linearizability.</p></details>
+<p><strong>Evidence to keep:</strong> Record the minimum version and observed version per response, including wait and catch-up.</p>
+<p><strong>Next:</strong> Use a partition to ask what happens when no allowed replica can satisfy the read.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS03">← Previous: DS03</a> <a href="#tracker" data-record="DS04">Record evidence</a> <a rel="next" href="#DS05">Next: DS05 →</a></footer></article>
+<article id="DS05" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS05-title"><p class="eyebrow">DS05 · Week 9</p><h2 id="DS05-title">CAP and PACELC</h2><p><strong>Outcome:</strong> Defend a choice during a partition and a separate latency trade-off in normal operation.</p><p class="links"><a href="#DS05-lab">Experiment</a> <a href="#DS05-assess">Assessment</a></p><header class="hero"><p class="lede">Can an isolated replica answer all reads and still guarantee the freshest completed write?</p></header>
+<section class="chapter" aria-labelledby="DS05-mechanism"><h3 id="DS05-mechanism">Mechanism and worked trace</h3>
+<p>Suppose A and B share a key at version 1 until their link partitions. A acknowledges version 2. After that response, a client invokes a read on B. To B the history looks the same as one in which A never accepted the write. B cannot tell which version is required by linearizability. If it serves v1 it violates that contract in the first history; if it refuses or waits indefinitely, the affected read does not get the required successful result. This is the useful meaning of the <a href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf">CAP trade-off</a>: during partition, cannot guarantee linearizable service and successful completion at every nonfailed replica. A quick error or stale success is not both guarantees.</p>
+<p>Pick per operation. The ledger should withhold authority from an isolated side to avoid two accepted conflicting effects. A separate dashboard might return an explicitly labeled last-known snapshot, disabling any action that depends on it being current. Neither policy makes partitions optional. The systems are not “pick any two forever”: when communication is healthy, both policies can do useful work.</p>
+<p><strong><a href="https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf">PACELC</a></strong> asks a second question: if Partition, Availability or Consistency; Else, Latency or Consistency? In this example a local read takes 2 ms, and coordinating with the authoritative side costs 15 ms extra, or 17 ms. These are chosen scenario values, not benchmarks. Partition policy and ordinary tail-latency policy are distinct; some designs satisfy a strong read locally under a validated lease, but then lease validity and failover assumptions are part of the proof.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS05-lab"><h3 id="DS05-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py partition
+python3 labs/models.py partition --fault
+python3 labs/models.py partition</code></pre>
+<p>With A acknowledging 2, the strong B path returns unavailable; the alternate path returns v1. The illustrative healthy cost stays 2 ms local vs 17 ms coordinated. A reported successful B read of 1 after A’s acknowledgement falsifies the advertised strong guarantee. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS05-assess"><h3 id="DS05-assess">Transfer the result</h3>
+<p>Can you keep the same partition policy for writes but change policy for metrics? What must customers learn from a stale metrics response?</p>
+<details data-object="disclosure" data-source="DS05-transfer"><summary>Worked answer</summary><p>Yes: do not accept ledger effects on the isolated side, while metrics may use labeled best-effort snapshots. Include freshness or version evidence and prohibit decisions requiring an authoritative current read.</p></details>
+<p><strong>Evidence to keep:</strong> Preserve the acknowledgement-before-read condition, the two B outcomes and the separate healthy-path cost decision.</p>
+<p><strong>Next:</strong> Now break down exactly what the writer acknowledged.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS04">← Previous: DS04</a> <a href="#tracker" data-record="DS05">Record evidence</a> <a rel="next" href="#DS06">Next: DS06 →</a></footer></article>
+<article id="DS06" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS06-title"><p class="eyebrow">DS06 · Week 9</p><h2 id="DS06-title">Replication</h2><p><strong>Outcome:</strong> Compare synchronous and asynchronous acknowledgement and measure lag after a write.</p><p class="links"><a href="#DS06-lab">Experiment</a> <a href="#DS06-assess">Assessment</a></p><header class="hero"><p class="lede">A replica has the write on disk. Why can a query there still miss it?</p></header>
+<section class="chapter" aria-labelledby="DS06-mechanism"><h3 id="DS06-mechanism">Mechanism and worked trace</h3>
+<p>Separate <strong>send</strong>, <strong>flush</strong> and <strong>apply</strong>. A primary appends a write-ahead log (WAL) record describing a state change. A standby receives it, can persist it on disk, then replays it into a readable state. An asynchronous acknowledgement can return immediately after local durability. A synchronous acknowledgement can wait for a configured remote stage; the label “sync” alone does not tell you which stage. PostgreSQL 17 differentiates local durability, remote write, flush (with synchronous standby configuration), and <code>remote_apply</code> in its <a href="https://www.postgresql.org/docs/17/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT">WAL settings</a>.</p>
+<p>In a trace the primary flushes at 2 ms, standby flushes at 7, standby query visibility arrives at 9. Async returns at 2: a standby read in the next 7 ms may miss the write. Wait-for-flush returns at 7: now 2 ms of read lag remain. Wait-for-apply would return at 9 and removes that specific gap on that specific standby. It does not guarantee that an arbitrary different standby is caught up. If the primary is lost at t=4 and cannot be recovered, promotion of an unflushed standby may lose an acknowledged async transaction. A slow synchronous standby instead shows up in foreground latency or blocks progress if no eligible standby can answer.</p>
+<p>Measure receive/replay positions or independently query the same version on the replica. “Time since last replay” can look large during idle periods without any missing update. A version gap is workload-dependent (bytes or records); an elapsed lag measures wall or monotonic duration over a defined experiment, not the same quantity.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS06-lab"><h3 id="DS06-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py replication
+python3 labs/models.py replication --fault
+python3 labs/models.py replication</code></pre>
+<p>Control acknowledgement is 7 ms and visibility 9 ms (gap 2); early-ack failure path acknowledges at 2 ms (gap 7). A reported visibility time of 7 in the flush policy falsifies the modeled independent apply stage. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+<p>Now, with local Docker and cached PostgreSQL 17 (two minutes), run <code>python3 labs/postgres.py replication</code>. Two server processes run in one isolated container. Pause the standby’s WAL replay but allow streaming and flushing. Both local acknowledgement and synchronous flush acknowledgement return while the standby is one row short; resuming replay closes the gap. Expect <code>rows-at-ack=0 after-apply=1</code> for local and <code>rows-at-ack=1 after-apply=2</code> for synchronous flush. If the paused replica already sees the write, the injection did not hold. The late observed lag includes the deliberate pause, polling, and Docker overhead, so it is not a benchmark. The command removes both processes with its own container.</p>
+</section>
+<section class="chapter" aria-labelledby="DS06-assess"><h3 id="DS06-assess">Transfer the result</h3>
+<p>The standby flushes at 7 and applies at 15. Is visibility gap measured from initial dispatch or from acknowledgement? What are both values under flush acknowledgement?</p>
+<details data-object="disclosure" data-source="DS06-transfer"><summary>Worked answer</summary><p>The trace’s named gap starts at acknowledgement: 15−7=8 ms. From initial dispatch t=0 it is 15 ms. Specify the endpoints when you publish either metric.</p></details>
+<p><strong>Evidence to keep:</strong> The acknowledgement policy, both gaps, and which failures can leave acknowledged work absent. Do not report the milliseconds as measured hardware latency.</p>
+<p><strong>Next:</strong> The full path spreads keys across shards; the intensive path now sets deadlines in <a href='#DS16'>DS16</a>.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS05">← Previous: DS05</a> <a href="#tracker" data-record="DS06">Record evidence</a> <a rel="next" href="#DS07">Next: DS07 →</a></footer></article>
+<article id="DS07" class="lesson" data-week="+" tabindex="-1" aria-labelledby="DS07-title"><p class="eyebrow">DS07 · Further study</p><h2 id="DS07-title">Partitioning and sharding</h2><p><strong>Outcome:</strong> Choose a key, provoke skew and design rebalancing without losing identity.</p><p class="links"><a href="#DS07-lab">Experiment</a> <a href="#DS07-assess">Assessment</a></p><header class="hero"><p class="lede">Why did three shards behave like one busy shard and two mostly idle ones?</p></header>
+<section class="chapter" aria-labelledby="DS07-mechanism"><h3 id="DS07-mechanism">Mechanism and worked trace</h3>
+<p>Replication copies a shard; partitioning divides the keyspace into shards with different ownership. Routing by source makes same-source order easier, but the busiest source controls peak load. Eight inventory intervals and two other records are ten distinct business keys. In this fixture a source-key rule sends all eight inventory records to bucket 0. One more key collides there and another lands in bucket 2; the full vector is 9, 0, 1. Routing by the full opportunity can spread writes (4, 3, 3 in the fixture), but whole-source scans then fan out and ordering across different buckets is no longer automatic.</p>
+<p>Production typically routes on a stable function of the key, not the input index used to illustrate a balanced layout here. Changing the shard count under a modulo rule moves data: a hash of 5 maps to bucket 2 at size 3 and bucket 1 at size 4. If both accept writes for the same key during migration, each database’s local uniqueness can hold while you create two effects globally. Move the records <em>and</em> the authority: capture new writes while copying, catch the target up, fence old writers at a routing epoch, and cut traffic over with a verifiable checkpoint. The identity of an opportunity does not include its shard, hostname or migration epoch.</p>
+<p>Changing the routing rule can distribute work across different intervals, but it cannot split one indivisible hot key and preserve single-key serialization without coordination. Ask whether the semantic order you need is per opportunity, per source, or global before changing the key.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS07-lab"><h3 id="DS07-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py shards
+python3 labs/models.py shards --fault
+python3 labs/models.py shards</code></pre>
+<p>The balanced illustrative run sorts counts as [4, 3, 3], and the source-skew injection reports [9, 1] (zero-volume bucket omitted). If the total count is not ten, routing lost or multiplied input. If the fault disperses inventory over multiple buckets, skew was not injected. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS07-assess"><h3 id="DS07-assess">Transfer the result</h3>
+<p>Propose a cutover for a busy key if old and new workers both see the new placement at different times.</p>
+<details data-object="disclosure" data-source="DS07-transfer"><summary>Worked answer</summary><p>Copy and catch up before the cutover. Make the destination accept only the current routing epoch and disable/fence the old destination before the new one accepts writes. Preserve the key and test with a delayed old worker.</p></details>
+<p><strong>Evidence to keep:</strong> The two histograms, a moved hash under 3→4, and an explicit owner cutover.</p>
+<p><strong>Next:</strong> With copies of one shard, learn how intersecting sets provide a witness.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS06">← Previous: DS06</a> <a href="#tracker" data-record="DS07">Record evidence</a> <a rel="next" href="#DS08">Next: DS08 →</a></footer></article>
+<article id="DS08" class="lesson" data-week="+" tabindex="-1" aria-labelledby="DS08-title"><p class="eyebrow">DS08 · Further study</p><h2 id="DS08-title">Quorums and consensus</h2><p><strong>Outcome:</strong> Calculate intersecting replica sets and explain which additional guarantees the protocol needs.</p><p class="links"><a href="#DS08-lab">Experiment</a> <a href="#DS08-assess">Assessment</a></p><header class="hero"><p class="lede">If a read quorum intersects a write quorum, does that by itself make a replicated register safe?</p></header>
+<section class="chapter" aria-labelledby="DS08-mechanism"><h3 id="DS08-mechanism">Mechanism and worked trace</h3>
+<p>A quorum is a subset large enough for an operation under a rule. With five replicas A–E, any two subsets of size three intersect because otherwise they would use six distinct members. In general the minimum intersection is max(0, R+W−N). A write to {A,B,C} and a read from {C,D,E} have only C in common. If R=2 and W=3, choose {D,E} and {A,B,C}; no member need know both histories. That is the exact strict inequality: R+W &gt; N, not ≥ N.</p>
+<p>Intersection only gives a witness. If a read returns the fastest response from D rather than comparing versions, it can miss the version at C. Competing writes may also commit conflicting values if replicas accept proposals arbitrarily; two intersecting write sets do not force their common replica to reject either proposal. Protocols define version ordering, conflict handling, persistence, membership changes and what counts as commit. Counting a removed member in a different configuration can invalidate the arithmetic.</p>
+<p>Consensus asks members to agree on one value per decision despite failures. Safety says they do not decide conflicting values; liveness says progress eventually happens under stated timing and fault assumptions. A majority algorithm can preserve safety by refusing to decide without enough reachable members. A message timeout alone is not evidence a competing leader is dead.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS08-lab"><h3 id="DS08-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py quorums
+python3 labs/models.py quorums --fault
+python3 labs/models.py quorums</code></pre>
+<p>The model enumerates all pairs of subsets and finds a minimum intersection of one at R=W=3. R=2 gives zero. If an intersecting control computes zero, find the supposedly disjoint concrete pair; it cannot fit in a set of five. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS08-assess"><h3 id="DS08-assess">Transfer the result</h3>
+<p>With N=7, W=4 and R=4, can an operation survive three known unavailable replicas? Does being able to contact any four replicas prove they can safely choose a leader?</p>
+<details data-object="disclosure" data-source="DS08-transfer"><summary>Worked answer</summary><p>There are four survivors and hence a possible quorum if they can communicate. Election still needs term, vote, freshness and membership rules; the arithmetic alone supplies none.</p></details>
+<p><strong>Evidence to keep:</strong> Keep one minimally intersecting pair and one disjoint pair, then name the additional protocol obligations.</p>
+<p><strong>Next:</strong> Apply those obligations to a leader and a replicated log.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS07">← Previous: DS07</a> <a href="#tracker" data-record="DS08">Record evidence</a> <a rel="next" href="#DS09">Next: DS09 →</a></footer></article>
+<article id="DS09" class="lesson" data-week="+" tabindex="-1" aria-labelledby="DS09-title"><p class="eyebrow">DS09 · Further study</p><h2 id="DS09-title">Raft and leader election</h2><p><strong>Outcome:</strong> Trace terms, log replication, majority commit and the effect of losing quorum in etcd.</p><p class="links"><a href="#DS09-lab">Experiment</a> <a href="#DS09-assess">Assessment</a></p><header class="hero"><p class="lede">Why can’t an isolated former leader continue committing writes until somebody tells it to stop?</p></header>
+<section class="chapter" aria-labelledby="DS09-mechanism"><h3 id="DS09-mechanism">Mechanism and worked trace</h3>
+<p>Raft divides time into numbered <strong>terms</strong>. A candidate increments its term, votes for itself, and requests votes. Members persist their vote and grant at most one per term, and reject a candidate whose log is less up-to-date (compare last term, then last index). Majority intersection rules out two winners in one term. Seeing a higher term causes a server to step down. Old leadership is not proof of current authority: the isolated leader cannot complete new commits without the majority.</p>
+<p>Start with A in term 1 and empty logs. A appends x at index 1. If only A has x and A disappears, B and C may elect B in term 2; B appends y at index 1 and C accepts it. If A replicated x to B before acknowledging, B is now the freshest surviving log. C votes for B, B appends y at index 2 and brings C’s log to x,y with prefix checks. A returning with a conflicting uncommitted suffix must reconcile with the leader. A leader advances commit by counting copies of a <em>current-term</em> entry; earlier entries become committed with that prefix. Counting copies alone does not allow a later leader to directly advance commit for an older-term entry. See the <a href="https://raft.github.io/raft.pdf">Raft paper, §5.4</a>.</p>
+<p>With three etcd members, one lost member leaves two, so the system can still elect and commit (possibly after a transient gap). Losing two blocks new writes; an isolated member may answer explicitly serializable reads from local state, which are not proof of a fresh value. See the <a href="https://etcd.io/docs/v3.5/faq/">etcd v3.5 quorum and failure notes</a>. Do not change membership on an existing cluster to run this lab.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS09-lab"><h3 id="DS09-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py raft
+python3 labs/models.py raft --fault
+python3 labs/models.py raft</code></pre>
+<p>A locally appended x disappears when A fails; y commits in term 2. In the variant x was on a majority, and B commits x,y. Losing an acknowledged x in the second history falsifies the scripted election/prefix rules; this is a narrow trace, not an implementation of Raft. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>For a real isolated cluster (Docker and cached image, README), allow two minutes for <code>python3 labs/components.py etcd</code>. Predict success with one stopped member, a bounded timeout with only one survivor, then a new successful write and read after restarting the second member. The client timeout alone cannot tell whether the old proposal will commit after quorum returns. The test removes only its labeled, generated network and containers.</p>
+</section>
+<section class="chapter" aria-labelledby="DS09-assess"><h3 id="DS09-assess">Transfer the result</h3>
+<p>A’s earlier x is present only on A. B and C elected B and committed y. Can A’s client treat a locally cached x response as success?</p>
+<details data-object="disclosure" data-source="DS09-transfer"><summary>Worked answer</summary><p>No. A did not commit x and may observe an old term. Check authoritative state under the client’s read contract and retry using the same business identity.</p></details>
+<p><strong>Evidence to keep:</strong> The term/index trace, the majority before/after failures, and the separate model/live label.</p>
+<p><strong>Next:</strong> Election grants authority; next make an external store reject a stale holder.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS08">← Previous: DS08</a> <a href="#tracker" data-record="DS09">Record evidence</a> <a rel="next" href="#DS10">Next: DS10 →</a></footer></article>
+<article id="DS10" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS10-title"><p class="eyebrow">DS10 · Week 10</p><h2 id="DS10-title">Locks, leases and fencing</h2><p><strong>Outcome:</strong> Pause a worker across lease expiry and reject its stale write with a version check.</p><p class="links"><a href="#DS10-lab">Experiment</a> <a href="#DS10-assess">Assessment</a></p><header class="hero"><p class="lede">A worker pauses past its Redis lease. Why can it still corrupt a resource it no longer owns?</p></header>
+<section class="chapter" aria-labelledby="DS10-mechanism"><h3 id="DS10-mechanism">Mechanism and worked trace</h3>
+<p>A lock grants exclusive ownership under a defined failure model. A lease is time-limited: after expiry another worker can acquire it without waiting for the old worker to exit. Redis <code>SET key owner NX PX ttl</code> sets a key only if absent and applies a millisecond expiry. Owner identity matters for release: a blind delete from A can delete B’s lock, so release should atomically compare the stored value and delete only if it equals A’s unique token. See the <a href="https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/">Redis lock protocol notes</a>. Safe release is not safe use of an external resource.</p>
+<p>A holds lease 1 until tick 3 and gets suspended before writing. B acquires at tick 4 and stores its result under generation 2. At tick 6 A resumes precisely where it stopped; the OS did not rerun its earlier lease check. If A’s write is unconditional it replaces B. A <strong>fencing token</strong> is a monotonically increasing generation that the protected resource compares atomically with the write. If generation 2 is installed, generation 1 can no longer mutate that resource. Tokens must come from an authority that does not rewind on failover or restore; a random lease owner string is not an ordered fencing token.</p>
+<p>The SQL exercise stages generation 2 and performs a conditional update from A. Real fencing must happen at <em>every</em> resource whose integrity depends on ownership. In the integrated ledger, generation is locked and checked inside the same transaction as the effect. An unrelated HTTP API that ignores the token cannot be fenced by the ledger constraint; compensate, use a supported idempotency mechanism, or change where the effect occurs.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS10-lab"><h3 id="DS10-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py lease
+python3 labs/models.py lease --fault
+python3 labs/models.py lease</code></pre>
+<p>The injected unfenced run stores “A late” despite expiry at 3 and resume at 6; protected mode keeps B. If the protected value is A, the stale owner was not actually fenced. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>With local Docker and cached images, run <code>python3 labs/postgres.py fencing</code> and <code>python3 labs/components.py redis</code> independently from the root (allow two minutes). SQL expects <code>stale updated=0 winner=2|B</code>; Redis expects expiry, B acquiring, and A’s compare-and-delete returning 0. Neither service alone tests the combined path; DS22 checks that path. Each command cleans its own container.</p>
+</section>
+<section class="chapter" aria-labelledby="DS10-assess"><h3 id="DS10-assess">Transfer the result</h3>
+<p>A checks a lease in Redis immediately before an object PUT. Is the check equivalent to a fenced PUT?</p>
+<details data-object="disclosure" data-source="DS10-transfer"><summary>Worked answer</summary><p>No. A can pause between the check and the PUT. The object store must enforce a version condition as part of the PUT, or a single durable authority must serialize the effect.</p></details>
+<p><strong>Evidence to keep:</strong> Show both stale outcomes, the resource’s generation and why safe Redis release isn’t enough.</p>
+<p><strong>Next:</strong> Next use a transaction to make the generation check and mutation one decision.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS09">← Previous: DS09</a> <a href="#tracker" data-record="DS10">Record evidence</a> <a rel="next" href="#DS11">Next: DS11 →</a></footer></article>
+<article id="DS11" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS11-title"><p class="eyebrow">DS11 · Week 10</p><h2 id="DS11-title">Transactions and isolation</h2><p><strong>Outcome:</strong> Reproduce an anomaly in two PostgreSQL sessions. Compare isolation, locking and retry choices.</p><p class="links"><a href="#DS11-lab">Experiment</a> <a href="#DS11-assess">Assessment</a></p><header class="hero"><p class="lede">Both workers read inventory 10; both add one. Why does the database contain 11 without losing a committed transaction?</p></header>
+<section class="chapter" aria-labelledby="DS11-mechanism"><h3 id="DS11-mechanism">Mechanism and worked trace</h3>
+<p>A transaction atomically commits its writes or discards them. Isolation specifies how concurrent transactions can observe and affect each other. Under PostgreSQL 17’s default <strong>Read Committed</strong>, each statement gets a new snapshot, which is a view of committed data at that statement’s start plus its transaction’s own writes. In an introductory control A updates 10→11 without committing. B reads 10, A rolls back, B still reads 10. This tests transaction visibility but does not demonstrate that any read-modify-write computation is safe.</p>
+<p>A and B start again and each read 10 in its own session. A stores a literal 11 and commits. B stores its separately calculated literal 11 and commits. The rows are locked during updates, but no lock tied B’s earlier read to B’s replacement. The invariant was two increments; physical serialization of two writes is not equivalent to serializing both read/modify/write operations. Put the arithmetic in a single <code>UPDATE ... SET n=n+1</code>; the second update derives its result from the row it actually changes. For a more complex invariant, use <code>SELECT ... FOR UPDATE</code> before deriving a new value, acquiring locks in a consistent order.</p>
+<p>PostgreSQL <strong>Repeatable Read</strong> keeps a transaction snapshot and rejects an update to a row changed since that snapshot; tests below demonstrate a serialization error. Snapshot-based reasoning does not guard all cross-row predicates: two workers can each observe two available couriers and mark only their own unavailable, leaving zero. <strong>Serializable</strong> constrains committed executions to a serial order, possibly aborting one; retry the whole transaction with a fresh snapshot and no unrecoverable external side effect. See the <a href="https://www.postgresql.org/docs/17/transaction-iso.html">PostgreSQL 17 isolation chapter</a> for exact behavior.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS11-lab"><h3 id="DS11-lab">Experiment</h3>
+<p>Repository root; Docker, cached <code>postgres:17</code>, Python; allow three minutes. Predict what each session sees before rollback and why the second commit preserves only one increment.</p>
+<pre tabindex="0"><code>python3 labs/postgres.py isolation</code></pre>
+<p>The script uses two actual persistent <code>psql</code> sessions, with barriers that wait for each SQL step, not a mock or two blocking (serialized) scripts. Expect <code>uncommitted=10 rollback=10</code>, <code>two reads=10,10 lost-update=11</code>, then <code>atomic increments=12</code>. The repaired run starts at 10 again. The final snapshot test asserts rejection with SQLSTATE 40001; the fresh retry yields 14. A value of 12 in the literal-update trace means you did not reproduce two stale reads. Cleanup removes the named disposable container and its anonymous data volume; do not run the SQL against another database.</p>
+</section>
+<section class="chapter" aria-labelledby="DS11-assess"><h3 id="DS11-assess">Transfer the result</h3>
+<p>Two couriers on different rows check the same coverage constraint. Is locking only their individual rows sufficient? What would you retry?</p>
+<details data-object="disclosure" data-source="DS11-transfer"><summary>Worked answer</summary><p>No; neither lock crosses the predicate or the other row. Lock the shared coverage authority or use Serializable with whole-transaction retry. Preserve the business key across retries, and keep external actions outside the retry loop unless they have their own replay guarantee.</p></details>
+<p><strong>Evidence to keep:</strong> The two reads, both update expressions, the final values and error/retry distinction. Live interleaving is not a model pass.</p>
+<p><strong>Next:</strong> Study multi-resource atomic decisions in DS12 or go straight to the consumer crash matrix in <a href='#DS13'>DS13</a>.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS10">← Previous: DS10</a> <a href="#tracker" data-record="DS11">Record evidence</a> <a rel="next" href="#DS12">Next: DS12 →</a></footer></article>
+<article id="DS12" class="lesson" data-week="+" tabindex="-1" aria-labelledby="DS12-title"><p class="eyebrow">DS12 · Further study</p><h2 id="DS12-title">2PC and sagas</h2><p><strong>Outcome:</strong> Trace a coordinator failure and design a compensating operation for a multi-service workflow.</p><p class="links"><a href="#DS12-lab">Experiment</a> <a href="#DS12-assess">Assessment</a></p><header class="hero"><p class="lede">The coordinator died after a participant prepared a transaction. May that participant roll it back on its own?</p></header>
+<section class="chapter" aria-labelledby="DS12-mechanism"><h3 id="DS12-mechanism">Mechanism and worked trace</h3>
+<p>A local transaction is not a multi-service decision. In <strong>two-phase commit</strong> a coordinator first asks each participant to prepare. A “yes” means the participant durably records the ability to commit and holds necessary locks. After all vote yes, the coordinator records the commit decision durably and sends it; otherwise it decides abort. A prepared participant recovering after a coordinator crash must learn the decision. If it invents abort while another has heard commit, atomic outcome is broken. Consensus can help replicate a coordinator decision but 2PC, by itself, is not leader election or nonblocking consensus.</p>
+<p>Trace a transfer: A reserves a debit and B prepares the credit. The coordinator writes “commit” before telling A, then stops before telling B. A is committed; B is still prepared. Recover the coordinator’s decision record and issue commit to B. A timer is not evidence of an abort. PostgreSQL’s <a href="https://www.postgresql.org/docs/17/sql-prepare-transaction.html"><code>PREPARE TRANSACTION</code></a> illustrates a durable prepared participant, not a complete coordinator.</p>
+<p>A <strong>saga</strong> instead commits local steps and uses compensations for failed workflows. Reserve one inventory unit (10→9); when shipping cannot start, release that reservation (9→10). The release is a business action that must verify reservation identity and run idempotently. If a timeout causes release to run twice without a guard, stock becomes 11. Compensation cannot erase the fact that observers saw a reservation, or unsend a real notification. Model a separate “compensating” state and make failures of compensation observable, not silent rollbacks.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS12-lab"><h3 id="DS12-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py saga
+python3 labs/models.py saga --fault
+python3 labs/models.py saga</code></pre>
+<p>Safe replay returns stock 10 with two total transitions; retry-keyed release returns 11 with three. A control stock above 10 indicates the compensation effect was not keyed to the reservation. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>With cached PostgreSQL 17 and Docker, run <code>python3 labs/postgres.py prepared</code> from the root (two minutes). The original SQL session exits after preparing. The verifier sees <code>prepared=ds-order visible=0</code>; applying the chosen commit produces <code>visible=1</code>. This is one prepared participant; never leave prepared transactions open on a real database. Container teardown is scoped.</p>
+</section>
+<section class="chapter" aria-labelledby="DS12-assess"><h3 id="DS12-assess">Transfer the result</h3>
+<p>What if the reservation succeeded but its acknowledgement was lost, and shipping cannot start?</p>
+<details data-object="disclosure" data-source="DS12-transfer"><summary>Worked answer</summary><p>Resolve the reservation by its stable key before deciding compensation. If reserved, record one release linked to that reservation. If the outcome is still unknowable, keep the workflow pending instead of crediting stock speculatively.</p></details>
+<p><strong>Evidence to keep:</strong> The prepared state before the decision and the compensation count on retry; distinguish what each experiment proves.</p>
+<p><strong>Next:</strong> Map the trade-off between loss and duplicate processing at a broker boundary.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS11">← Previous: DS11</a> <a href="#tracker" data-record="DS12">Record evidence</a> <a rel="next" href="#DS13">Next: DS13 →</a></footer></article>
+<article id="DS13" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS13-title"><p class="eyebrow">DS13 · Week 10</p><h2 id="DS13-title">Message delivery</h2><p><strong>Outcome:</strong> Compare acknowledgement before and after commit. Trace Kafka offsets and consumer redelivery.</p><p class="links"><a href="#DS13-lab">Experiment</a> <a href="#DS13-assess">Assessment</a></p><header class="hero"><p class="lede">On which side of the business commit should you acknowledge a message?</p></header>
+<section class="chapter" aria-labelledby="DS13-mechanism"><h3 id="DS13-mechanism">Mechanism and worked trace</h3>
+<p>A Kafka topic contains ordered partitions. An offset identifies a position within one partition, not global time or a business identity. A consumer group saves its next position per partition. If position 42 is committed, the next group member normally resumes at 42, so offset 41 will not be delivered again through that cursor. Group ownership may change during rebalance; finishing offset 42 first does not make it safe to commit through 42 while 41 is incomplete.</p>
+<div class="scroll table-scroll obj-table" data-object="comparison" data-source="consumer-crashes" role="region" aria-label="Consumer crash matrix" tabindex="0"><table><caption>Crash matrix for record at offset 41</caption><thead><tr><th scope="col">Crash point</th><th scope="col">Group position</th><th scope="col">Ledger</th><th scope="col">Recovery</th></tr></thead><tbody>
+<tr><th scope="row">Before both</th><td>41</td><td>No effect</td><td>Redelivery can apply effect</td></tr>
+<tr><th scope="row">After early offset commit</th><td>42</td><td>No effect</td><td>Normal group resume skips it</td></tr>
+<tr><th scope="row">After ledger commit, before offset commit</th><td>41</td><td>One effect</td><td>Redelivery needs a stable key</td></tr>
+<tr><th scope="row">After both commits</th><td>42</td><td>One effect</td><td>Normal resume advances</td></tr>
+</tbody></table></div>
+<p>Commit the effect before the offset to avoid silent loss on that boundary, but plan for replay. Kafka transactions can make source offsets and writes to Kafka atomic within that Kafka workflow, with consumers configured to read committed outputs. An external PostgreSQL commit is not included just because you enable a producer setting. Read the <a href="https://kafka.apache.org/41/design/design/">Kafka 4.1 delivery semantics</a> and distinguish producer broker acknowledgements from consumer offsets and business effects.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS13-lab"><h3 id="DS13-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py delivery
+python3 labs/models.py delivery --fault
+python3 labs/models.py delivery</code></pre>
+<p>The late-ack trace redelivers with one protected effect; the early-ack crash reports redelivered=False and effects=0 despite next=42. If early ack yields an effect in this crash placement, the scenario did not stop between commits. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>From the root with Docker and the cached Redpanda Kafka-compatible image (<a href="https://docs.redpanda.com/streaming/26.2/reference/rpk/rpk-group/rpk-group-seek/">group offset reference</a>), run <code>python3 labs/components.py broker</code> (two minutes). This exercises a real Kafka protocol offset and explicit replay, without claiming Apache Kafka binaries or a live SQL/Kafka atomic transaction. The fresh topic uses offsets 0 and 1, unlike the model’s 41 and 42.</p>
+</section>
+<section class="chapter" aria-labelledby="DS13-assess"><h3 id="DS13-assess">Transfer the result</h3>
+<p>A worker finishes offset 20 while offset 19 remains unresolved in the same partition. Can it set next position 21?</p>
+<details data-object="disclosure" data-source="DS13-transfer"><summary>Worked answer</summary><p>Not safely: a crash then skips 19. Track the contiguous completed prefix and commit at most its successor. Keep durable identities so any intentionally reprocessed suffix is safe.</p></details>
+<p><strong>Evidence to keep:</strong> The crash matrix, modeled cursor/effect counts and live broker evidence if available.</p>
+<p><strong>Next:</strong> Define the stable ledger key used on redelivery.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS12">← Previous: DS12</a> <a href="#tracker" data-record="DS13">Record evidence</a> <a rel="next" href="#DS14">Next: DS14 →</a></footer></article>
+<article id="DS14" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS14-title"><p class="eyebrow">DS14 · Week 10</p><h2 id="DS14-title">Idempotency</h2><p><strong>Outcome:</strong> Enforce a stable business key. Return identical results on retries and surface payload conflicts.</p><p class="links"><a href="#DS14-lab">Experiment</a> <a href="#DS14-assess">Assessment</a></p><header class="hero"><p class="lede">What should the ledger return when a retry keeps the key but changes the amount?</p></header>
+<section class="chapter" aria-labelledby="DS14-mechanism"><h3 id="DS14-mechanism">Mechanism and worked trace</h3>
+<p>Idempotency means replaying the same logical operation does not cause another effect. It does not mean every request that reuses a key is legitimate. The identity is (source, scheduled UTC interval); attempt IDs are evidence for diagnosis, not identity. In the fixture a request with the original key and amount 1 returns <code>accepted:1</code> whether it is first or third. A retry for that key with amount 2 returns <code>conflict</code>. Treat conflict as permanent until the producer corrects its interpretation; never silently replace the first amount.</p>
+<p>The database is the arbiter. The ledger has a primary key on opportunity. Inside one transaction the function attempts an <code>INSERT ... ON CONFLICT DO NOTHING</code>, then reads the winning stored amount in a separate statement under Read Committed. It inserts publication intent only for an accepted value. Two clients can both see a missing key before either tries the insert; only a constraint at the mutation boundary arbitrates. The integrated lab additionally locks a generation row for fencing, serializing this teaching path; it is not a throughput design.</p>
+<p>Replay ten keys with amounts 1–10: count 10, amount total 55. Replay the first three unchanged: still 10/55. Submit amount 2 for the first key: still 10/55 and an explicit conflict. Total 55 alone is weak; losing 1 and duplicating another effect while changing a payload can preserve an aggregate. Use independent per-key values and multiplicities. Expiring keys before the replay window ends, miscanonicalizing payloads, or sending mail before the commit all defeat an end-to-end claim.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS14-lab"><h3 id="DS14-lab">Experiment</h3>
+<p>Repository root; Python and Docker with cached <code>postgres:17</code>; allow one minute. Compare the <a href="fixtures/inputs.csv">retained inputs</a> with the <a href="labs/schema.sql">constraint and transaction</a>. Predict what the independent verifier can still see after the worker is killed.</p>
+<pre tabindex="0"><code>python3 labs/service.py replay</code></pre>
+<p>Expect <code>worker killed after commit</code>, then ten outputs totaling 55 both before and after the collision/replay checks. The driver explicitly checks the first committed row before retrying and checks the exact conflict response. An extra row, altered value or swallowed conflict falsifies the guarantee and aborts the run. Rerun unchanged after correcting the SQL if you are experimenting; the command uses a new database and temporary object directory, then deletes only its own resources.</p>
+</section>
+<section class="chapter" aria-labelledby="DS14-assess"><h3 id="DS14-assess">Transfer the result</h3>
+<p>A request retries after a 24-hour dedup window, but your broker retains events for seven days. Can one durable effect still be promised?</p>
+<details data-object="disclosure" data-source="DS14-transfer"><summary>Worked answer</summary><p>Not under those settings alone. Preserve the unique effect key for at least the credible replay horizon or enforce a watermark/admission policy that rejects old uncatalogued deliveries. Define what happens to legitimate late repairs.</p></details>
+<p><strong>Evidence to keep:</strong> The killed-worker marker, first ledger observation, per-key reconciliation, retry results and explicit conflict.</p>
+<p><strong>Next:</strong> Tie the visible effect to durable publication intent without a two-system transaction.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS13">← Previous: DS13</a> <a href="#tracker" data-record="DS14">Record evidence</a> <a rel="next" href="#DS15">Next: DS15 →</a></footer></article>
+<article id="DS15" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS15-title"><p class="eyebrow">DS15 · Week 10</p><h2 id="DS15-title">Outbox and CDC</h2><p><strong>Outcome:</strong> Commit state and publication intent together. Test redelivery at the downstream consumer.</p><p class="links"><a href="#DS15-lab">Experiment</a> <a href="#DS15-assess">Assessment</a></p><header class="hero"><p class="lede">The database commits but the relay dies before publishing. How does it know what to try again?</p></header>
+<section class="chapter" aria-labelledby="DS15-mechanism"><h3 id="DS15-mechanism">Mechanism and worked trace</h3>
+<p>Publishing before the transaction commits can create an event for an aborted write. Publishing after commit without durable intent can lose the event if the worker dies in between. A <strong>transactional outbox</strong> writes the ledger row and a publication-intent row in the same database transaction. Commit makes both durable under the store’s guarantees; rollback discards both. A relay can scan pending intent or a change-data-capture (CDC) reader can follow committed changes from a log position. Neither method makes delivery acknowledgement and outside writes magically atomic.</p>
+<p>Trace k1: ledger and outbox commit together. Relay writes the downstream consumed row. It stops before creating the object. The independent reader sees no output even though both database effects exist. On replay, the downstream unique event ID rejects a second logical effect, but the relay still materializes the missing object from the stored amount. Do not equate “already consumed” with “object already exists.” The fixture keeps all intent on purpose and uses one relay plus an atomic local file rename; output is independently visible, not proof of a power-loss-safe fsync or a cloud object store guarantee.</p>
+<figure id="DS15-boundaries" data-object="topology" data-source="outbox-boundaries">
+<div class="scroll" role="region" aria-label="Outbox boundaries diagram" tabindex="0">
+<svg class="obj-svg" viewBox="0 0 610 192" role="img" aria-labelledby="DS15-svg-title DS15-svg-desc">
+<title id="DS15-svg-title">Three distinct commit boundaries</title>
+<desc id="DS15-svg-desc">The upstream commit contains ledger and outbox. A relay reads intent and commits the consumer marker separately. A file is created outside both commits; replay can create it even when the marker already exists.</desc>
+<defs><marker id="DS15-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-dasharray="4 3"><rect x="8" y="36" width="146" height="129" rx="6"/><rect x="344" y="72" width="114" height="79" rx="6"/></g>
+<g fill="var(--mint)" stroke="currentColor"><rect x="23" y="61" width="116" height="32"/><rect x="23" y="107" width="116" height="32"/><rect x="218" y="107" width="59" height="32"/><rect x="355" y="107" width="92" height="32"/><rect x="533" y="107" width="66" height="32"/></g>
+<g fill="none" stroke="currentColor" marker-end="url(#DS15-arrow)"><path d="M139 123H218"/><path d="M277 123H355"/><path d="M447 123H533"/></g>
+<g fill="currentColor" text-anchor="middle" font-size="13"><text x="81" y="29">Upstream transaction</text><text x="401" y="64">Downstream transaction</text><text x="566" y="90">File system</text><text x="81" y="82">Ledger effect</text><text x="81" y="128">Outbox intent</text><text x="248" y="128">Relay</text><text x="401" y="128">Consumed</text><text x="566" y="128">Object</text><text x="178" y="113">poll</text><text x="316" y="113">commit</text><text x="498" y="113" font-size="12">materialize</text></g>
+<text x="490" y="165" fill="currentColor" text-anchor="middle" font-size="13">Stop: object absent</text>
+<path d="M490 152V127" fill="none" stroke="currentColor" marker-end="url(#DS15-arrow)"/>
+</svg>
+</div>
+<figcaption>The lab runs one relay. The marker is not the object; replay must still complete materialization to pass independent verification.</figcaption>
+</figure>
+<p>A production publisher often marks intent done only after broker acknowledgement. A crash after publish but before marking done produces duplicate broker deliveries, so the consumer still needs a key and durable marker coupled to its mutation. For CDC plan a stable snapshot-to-log handoff, monitor lag and log retention, and specify what a lost checkpoint does. Polling and CDC differ in discovery, not in their obligation to tolerate redelivery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS15-lab"><h3 id="DS15-lab">Experiment</h3>
+<p>Repository root, Python, Docker, cached PostgreSQL 17; allow one minute. Predict consumed count and object count at the injected stop.</p>
+<pre tabindex="0"><code>python3 labs/service.py outbox</code></pre>
+<p>Expect <code>relay stopped after downstream commit, before object</code>. At the barrier the driver checks one consumed row and zero objects; recovery replays retained intent and verifies ten downstream rows and ten objects totaling 55. Replay three identical requests, reject the conflicting one, and repeat materialization; no new logical effect may appear. If object exists before materialization, your stop boundary is wrong. If the consumer skips object creation merely because its marker already exists, reconciliation fails. The script cleans its container and ephemeral directories.</p>
+</section>
+<section class="chapter" aria-labelledby="DS15-assess"><h3 id="DS15-assess">Transfer the result</h3>
+<p>A poller marks its row published, then attempts to send. Where is the loss window? Does moving the mark solve every failure?</p>
+<details data-object="disclosure" data-source="DS15-transfer"><summary>Worked answer</summary><p>Die after marking and before sending and the message is lost. Mark following confirmed publish to close that window, but handle replay after sending and before marking. Deduplicate in the consumer’s own mutation boundary.</p></details>
+<p><strong>Evidence to keep:</strong> Keep ledger/outbox commit reasoning, downstream/object divergence and exact recovery data.</p>
+<p><strong>Next:</strong> Protect that recovery path with a deadline and bounded retries.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS14">← Previous: DS14</a> <a href="#tracker" data-record="DS15">Record evidence</a> <a rel="next" href="#DS16">Next: DS16 →</a></footer></article>
+<article id="DS16" class="lesson" data-week="9" tabindex="-1" aria-labelledby="DS16-title"><p class="eyebrow">DS16 · Week 9</p><h2 id="DS16-title">Timeouts and retries</h2><p><strong>Outcome:</strong> Propagate a total deadline, cap attempts and randomize backoff. Classify permanent errors.</p><p class="links"><a href="#DS16-lab">Experiment</a> <a href="#DS16-assess">Assessment</a></p><header class="hero"><p class="lede">If each call has a 35 ms timeout, how can a request with a 90 ms objective spend 114 ms retrying?</p></header>
+<section class="chapter" aria-labelledby="DS16-mechanism"><h3 id="DS16-mechanism">Mechanism and worked trace</h3>
+<p>DS03 established that expiration is an observation, not cancellation of the effect. A per-attempt timeout bounds one wait. A <strong>deadline</strong> is the caller’s total wait boundary. At an entry point set a deadline using monotonic time. Before each attempt, subtract now, and allocate at most the remaining budget to connect, send and receive together. Across a process boundary pass a remaining budget or a wall-clock deadline with explicit clock-error treatment, never an absolute monotonic tick. A child can make a stricter deadline but must not grant itself a fresh parent budget.</p>
+<p>In the example attempt 1 spends 35 ms, jitter waits 5, attempt 2 spends another 35 and waits 4: now 79 ms have elapsed. Attempt 3 can spend only 11 ms. A fresh 35 ms would overrun by 24 ms and might hold a worker after the caller abandoned it. Exponential backoff spaces repeated attempts; <em>full jitter</em> samples from zero to a capped exponential window so synchronized callers do not all retry at one instant. Clamp waits to the deadline, cap attempts, and put the retry policy at one layer. A fixed PRNG seed here makes the trace reproducible; production callers should not share identical jitter sequences.</p>
+<p>Retry a transient classification when you still have time and can safely replay the business key. A 400 validation error or explicit payload conflict does not benefit from retry; treat it as permanent. A 429 or 503 can indicate admission pressure: respect appropriate server guidance and budgets, not blind immediate retries. After an ambiguous commit, do not create a new key to make a retry appear independent. Cancellation needs support downstream; a timeout by itself does not undo committed work.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS16-lab"><h3 id="DS16-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py retries
+python3 labs/models.py retries --fault
+python3 labs/models.py retries</code></pre>
+<p>Seed 7 gives the same jitter in each run. The clamped third wait ends at 90 ms; the reset-per-attempt control overrun finishes at 114 ms. Permanent error uses one attempt. An elapsed time over 90 ms for the clamped trace falsifies the budget; retrying a permanent error is a separate bug. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS16-assess"><h3 id="DS16-assess">Transfer the result</h3>
+<p>At 85 ms a dependency asks you to wait 10 ms before retrying. An attempt is allowed by the counter. What should you do?</p>
+<details data-object="disclosure" data-source="DS16-transfer"><summary>Worked answer</summary><p>Stop: waiting 10 consumes more than the remaining 5, and the attempt counter is not a time grant. Return a bounded failure or hand off durable work with its own contract if the workflow supports it.</p></details>
+<p><strong>Evidence to keep:</strong> Trace attempts, elapsed time, capped backoff and one non-retryable error.</p>
+<p><strong>Next:</strong> Once individual callers are bounded, bound how much work the service admits.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS15">← Previous: DS15</a> <a href="#tracker" data-record="DS16">Record evidence</a> <a rel="next" href="#DS17">Next: DS17 →</a></footer></article>
+<article id="DS17" class="lesson" data-week="11" tabindex="-1" aria-labelledby="DS17-title"><p class="eyebrow">DS17 · Week 11</p><h2 id="DS17-title">Backpressure</h2><p><strong>Outcome:</strong> Bound a queue and worker pool. Measure refusal, queue age and cancellation under saturation.</p><p class="links"><a href="#DS17-lab">Experiment</a> <a href="#DS17-assess">Assessment</a></p><header class="hero"><p class="lede">Can accepting every request make successful delivery less likely?</p></header>
+<section class="chapter" aria-labelledby="DS17-mechanism"><h3 id="DS17-mechanism">Mechanism and worked trace</h3>
+<p>A queue decouples arrivals from service, but it does not add service capacity. <strong>Backpressure</strong> tells a producer that downstream has limited room; refusal is one signal. With two workers each holding a request for two ticks, nominal capacity is one job per tick in steady state. The fixture sends four per tick for three ticks. More buffer can hide overload briefly but leaves old work waiting behind a burst, well past a useful deadline. Bound both waiting queue slots and in-flight workers; a “bounded queue” in front of an unbounded executor simply moves the backlog.</p>
+<p>The discrete simulator admits a tick’s batch before dispatch. On tick 0 the capacity-three queue accepts three, refuses one, and dispatches two (one remains queued). Tick 1 adds two before becoming full and refuses two. Tick 2 has no spare waiting slots and refuses four; the previous queued work can now be dispatched. At tick 4 an aged entry is canceled rather than dispatched. Age is measured from enqueue to inspection and is not the end-to-end completion latency. The huge-buffer variant refuses nothing, which looks good if you omit age and cancellations, but it leaves work outstanding after the horizon.</p>
+<p>Choose an overload behavior that fits the caller: fail fast with an explicit error, shed optional work, or defer to a durable backlog with a different SLO. Before starting work, drop stale jobs that cannot meet their deadline; cancellation after a commit is not cleanup of the effect. Measure offered and admitted rates, age, in-flight jobs and verified good deliveries together. In a steady stable system Little’s law relates average resident work to throughput times time in system; it is not a shortcut for predicting transient overload from one queue sample.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS17-lab"><h3 id="DS17-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py pressure
+python3 labs/models.py pressure --fault
+python3 labs/models.py pressure</code></pre>
+<p>Bounded run: refused=7, canceled=1 (output spells it <code>cancelled</code>), max dequeued age=3 and queued=0. Huge-buffer run: 0 refusals, 4 canceled and 2 still queued. Zero refusal under saturation does not prove success. A model that dispatches an expired job fails the cancellation rule. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS17-assess"><h3 id="DS17-assess">Transfer the result</h3>
+<p>Changing only the queue size eliminates 503s, but the worker utilization and completion throughput do not change. What should you graph before calling this a fix?</p>
+<details data-object="disclosure" data-source="DS17-transfer"><summary>Worked answer</summary><p>Graph independently verified on-time results, queue age, expired jobs, and offered versus admitted load. A larger queue can turn visible refusal into late loss; stabilize the arrival/service mismatch first.</p></details>
+<p><strong>Evidence to keep:</strong> The queue size, both rates implied by the scenario, age, refusal, cancellations and outstanding count.</p>
+<p><strong>Next:</strong> Reserve capacity for healthy dependencies when one pool stays saturated.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS16">← Previous: DS16</a> <a href="#tracker" data-record="DS17">Record evidence</a> <a rel="next" href="#DS18">Next: DS18 →</a></footer></article>
+<article id="DS18" class="lesson" data-week="11" tabindex="-1" aria-labelledby="DS18-title"><p class="eyebrow">DS18 · Week 11</p><h2 id="DS18-title">Circuit breakers and bulkheads</h2><p><strong>Outcome:</strong> Isolate dependency pools and compare closed, open and half-open recovery.</p><p class="links"><a href="#DS18-lab">Experiment</a> <a href="#DS18-assess">Assessment</a></p><header class="hero"><p class="lede">A dependency is failing rapidly. Can a breaker protect healthy work before it opens?</p></header>
+<section class="chapter" aria-labelledby="DS18-mechanism"><h3 id="DS18-mechanism">Mechanism and worked trace</h3>
+<p>A <strong>bulkhead</strong> isolates capacity: separate worker slots, queues or connections for independent dependencies. A <strong>circuit breaker</strong> tracks dependency failures and refuses new calls for a cooling period. Closed means calls are allowed and measured. Open means calls fail fast. Half-open means only a small probe is allowed; the probe’s result decides whether to close or reopen. They solve different problems: a breaker reacts after evidence arrives; a bulkhead reserves healthy capacity while evidence is still accumulating.</p>
+<p>At tick 0, two slow calls occupy both shared slots, so healthy work waits or fails. At tick 1 a second failure reaches the opening threshold. At 2 and 3 the open breaker prevents calls to the bad dependency; at 4 the dependency is probed and succeeds, closing it. This makes shared capacity available on three of five ticks. Isolate capacity and healthy work can run on all five ticks, even though breaker state is the same. The model illustrates binary demand on each tick, not user success under real traffic or tuning recommendations.</p>
+<p>Choose probe concurrency deliberately. If every instance opens and half-opens at the same moment, probes can become the next overload burst. Use independent jitter, maintain timeouts in every state, and treat rejections separately from downstream failure measurements. A fallback may have another contract: serving an old inventory snapshot, plainly marked, is different from claiming a fresh verified delivery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS18-lab"><h3 id="DS18-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py breaker
+python3 labs/models.py breaker --fault
+python3 labs/models.py breaker</code></pre>
+<p>Both runs show closed/open/open/open/half-open/closed. With separate capacity healthy served is 5/5; shared capacity gives 3/5. A healthy request blocked by bad capacity in the isolated run would falsify the model’s reservation. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS18-assess"><h3 id="DS18-assess">Transfer the result</h3>
+<p>The only half-open probe fails. Is it safe to restore full traffic because none of the open-state calls failed downstream?</p>
+<details data-object="disclosure" data-source="DS18-transfer"><summary>Worked answer</summary><p>No. Those calls did not reach the dependency and are not success evidence. Reopen the breaker for a bounded interval and allow a new limited probe; continue serving healthy work through reserved capacity.</p></details>
+<p><strong>Evidence to keep:</strong> Save breaker transitions alongside the healthy-service counts for both pool choices.</p>
+<p><strong>Next:</strong> Follow retries across service layers to see why isolation is necessary at more than one hop.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS17">← Previous: DS17</a> <a href="#tracker" data-record="DS18">Record evidence</a> <a rel="next" href="#DS19">Next: DS19 →</a></footer></article>
+<article id="DS19" class="lesson" data-week="11" tabindex="-1" aria-labelledby="DS19-title"><p class="eyebrow">DS19 · Week 11</p><h2 id="DS19-title">Cascading failures</h2><p><strong>Outcome:</strong> Quantify retry amplification and prevent a slow dependency from exhausting healthy capacity.</p><p class="links"><a href="#DS19-lab">Experiment</a> <a href="#DS19-assess">Assessment</a></p><header class="hero"><p class="lede">How do just two retries at each of three layers turn 12 operations into 324 calls?</p></header>
+<section class="chapter" aria-labelledby="DS19-mechanism"><h3 id="DS19-mechanism">Mechanism and worked trace</h3>
+<p>Assume the API tries a worker three times; each worker tries a client three times; each client sends up to three store requests. With all attempts used, one top-level request leads to 3×3×3=27 leaf calls. Twelve requests cause 324 attempts. If the dependency can handle 60 in the same window, 264 attempts are beyond nominal capacity. Two retries means three total attempts; adding retry counts as 2+2+2 substantially understates the worst case.</p>
+<p>Now add feedback. A slow leaf makes mid-layer waiters hold connections and threads longer; queues fill, latency rises, and more calls time out and send new requests. That traffic makes the dependency slower still. The failing pool can also exhaust shared capacity needed by healthy requests. A timeout without cancellation may count a request as finished at the caller while it still consumes downstream capacity. Record attempts per original operation, in-flight work, queue age, first failures and traffic accepted by the independent verifier.</p>
+<p>With a single decision point there is a clear place to bound retries and impose a retry budget. In the repair control here automatic retries are disabled, so only 12 attempts reach the leaf. This contains load but does not itself restore success; after recovery, selectively permit low-rate, jittered retries that fit total deadlines and only for safe replay. Isolate healthy pools, reduce offered work during mitigation, and restore load gradually after verified recovery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS19-lab"><h3 id="DS19-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py cascade
+python3 labs/models.py cascade --fault
+python3 labs/models.py cascade</code></pre>
+<p>No retries sends 12 leaf attempts; stacked retries send 324, 264 above capacity 60. If the leaf records more than 12 when retries are disabled and offered load is 12, find hidden retries or duplicate submissions. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS19-assess"><h3 id="DS19-assess">Transfer the result</h3>
+<p>Two layers allow two total attempts and the third allows one. For 12 callers and capacity 60, is there guaranteed headroom?</p>
+<details data-object="disclosure" data-source="DS19-transfer"><summary>Worked answer</summary><p>The modeled ceiling is 2×2×1×12=48, giving 12 nominal headroom only under the assumed window and service capacity. Slowdown or synchronized bursts can still overload the leaf.</p></details>
+<p><strong>Evidence to keep:</strong> The leaf attempt ratio, nominal excess, and a containment action distinct from recovery.</p>
+<p><strong>Next:</strong> After the service stabilizes, reconcile what it delivered instead of assuming attempts equal good intervals.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS18">← Previous: DS18</a> <a href="#tracker" data-record="DS19">Record evidence</a> <a rel="next" href="#DS20">Next: DS20 →</a></footer></article>
+<article id="DS20" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS20-title"><p class="eyebrow">DS20 · Week 10</p><h2 id="DS20-title">Integrity and replay</h2><p><strong>Outcome:</strong> Reconcile source keys, multiplicities and amounts. Repair missing intervals without erasing historical misses.</p><p class="links"><a href="#DS20-lab">Experiment</a> <a href="#DS20-assess">Assessment</a></p><header class="hero"><p class="lede">How can ten rows totaling 55 still be the wrong result?</p></header>
+<section class="chapter" aria-labelledby="DS20-mechanism"><h3 id="DS20-mechanism">Mechanism and worked trace</h3>
+<p>Reconciliation compares a source expectation with independently observed output. Compare <strong>multiplicity</strong> and value for each key, not just count and sum. For example, exchange the amounts of two distinct keys (1 and 2): the total stays 55 and the row count stays ten, but both values are wrong. The verifier uses multisets of (key, amount) so duplicates, omissions and conflicting amounts appear separately. Treat the input fixture as the independent source and the business ledger as one observation, not as the source of what was scheduled.</p>
+<p>The small-file check is separate: records 101, 102, 103, exactly one per line, any order. It sees a duplicate 102 and a missing 103. It cannot tell which interval a syntactically valid file belonged to. Match the source and interval from independent scheduling metadata; verify correct output visibility strictly before the next interval, not at the time the producer says it wrote the file. The optional <a data-sibling href="../C-lern/lessons/29-file-records.html#record-trace">C record trace</a> (<a href="https://github.com/fefzoman/c-learn/blob/6636a5ba70c8515a79b7ddb742b718fbc7d1a7db/lessons/29-file-records.html#L12">pinned source</a>) shows what the byte-level checker can and cannot conclude.</p>
+<p>At 4,320 scheduled opportunities, the 99.5% objective allows at most floor(0.005 × 4320) = 21 misses. Miss 21 leaves 4,299/4,320 ≈ 99.514%; miss 22 leaves 4,298/4,320 ≈ 99.491%. Do not compare rounded whole percents. A correct repair at 12:17 of the 12:00 opportunity can restore eventual data completeness, but it stays a miss against the 12:10 deadline; retain both timestamps. Replay by the original keys and keep original classifications separate from repaired state.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS20-lab"><h3 id="DS20-lab">Experiment</h3>
+<p>Repository root and Python 3.10+, five minutes. Predict the exact duplicate and omission, then check the replay repair with the separate source fixture.</p>
+<pre tabindex="0"><code>python3 labs/verify_output.py --records fixtures/records.txt
+python3 labs/verify_output.py --records fixtures/records-bad.txt
+python3 labs/verify_output.py --records fixtures/records.txt
+python3 labs/service.py replay</code></pre>
+<p>The first and third commands give two empty lists with exit 0. The negative control reports <code>missing: [b'103']</code>, <code>unexpected: [b'102']</code> and exits 1 (run commands separately). If the negative file passes, the checker is not enforcing multiplicity. The last command is the separate live replay with Docker/PostgreSQL 17; expect ten outputs, total 55, no additional effects and a conflict. It does not claim that fixture dates were delivered live in those calendar intervals. The file checks change nothing; the replay removes its own resources.</p>
+</section>
+<section class="chapter" aria-labelledby="DS20-assess"><h3 id="DS20-assess">Transfer the result</h3>
+<p>An independently visible file at exactly 12:10:00 passes the byte-level check for the 12:00 key. Do you credit the interval? What if a 22nd miss is later backfilled?</p>
+<details data-object="disclosure" data-source="DS20-transfer"><summary>Worked answer</summary><p>No. The visibility predicate uses strictly before 12:10. The backfill repairs eventual completeness but does not change the 22 historical misses; this window still breaches the 99.5% objective.</p></details>
+<p><strong>Evidence to keep:</strong> The bad-file exit status, per-key ledger reconciliation and exact 21/22 threshold.</p>
+<p><strong>Next:</strong> Measure restoration through independent verification, not through the backup program’s exit status.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS19">← Previous: DS19</a> <a href="#tracker" data-record="DS20">Record evidence</a> <a rel="next" href="#DS21">Next: DS21 →</a></footer></article>
+<article id="DS21" class="lesson" data-week="10" tabindex="-1" aria-labelledby="DS21-title"><p class="eyebrow">DS21 · Week 10</p><h2 id="DS21-title">Backup and restoration</h2><p><strong>Outcome:</strong> Restore a clean target, replay retained inputs and measure verified recovery time and lost data.</p><p class="links"><a href="#DS21-lab">Experiment</a> <a href="#DS21-assess">Assessment</a></p><header class="hero"><p class="lede">A backup command exited successfully. How much data can you recover, and how long until it is trustworthy?</p></header>
+<section class="chapter" aria-labelledby="DS21-mechanism"><h3 id="DS21-mechanism">Mechanism and worked trace</h3>
+<p>A backup is a copy plus the conditions needed to interpret and restore it. PostgreSQL 17 <a href="https://www.postgresql.org/docs/17/app-pgdump.html"><code>pg_dump</code></a> makes a consistent logical snapshot of one database; cluster-level roles and tablespaces are separate. It does not include subsequent writes. For point-in-time recovery you would additionally need an appropriate base backup and retained WAL. Backups can fail their purpose through retention gaps, permissions, missing encryption keys, broken application assumptions or untested restores.</p>
+<p>Take a dump at eight keys; the source later contains ten. Restore the dump to <code>delivery_recovered</code>, never back over <code>delivery_source</code>. Independent reconciliation finds two keys missing, although the restore exited 0. Replay the retained inputs; the eight known keys are idempotent and two are created, then the relay materializes output into a separate directory. Only after the verifier sees every key and amount do we stop the timer. The primary source is checked independently and is not mutated by this recovery.</p>
+<p>Recovery point objective (RPO) is the tolerable loss window; observed loss here is also reported as two missing keys before replay, zero after retained-input replay. Recovery time objective (RTO) is a target duration; the script reports observed duration from target creation through verified output. It does not time infrastructure provisioning, downloading an offsite backup, serving real traffic or recovering from host loss. In production, include these stages in the scope and verify the ability to cut over; a local result cannot stand in for an operational RTO.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS21-lab"><h3 id="DS21-lab">Experiment</h3>
+<p>Repository root, Python, Docker and cached PostgreSQL 17, one minute. Predict the dump boundary and the verifier’s missing count before replay.</p>
+<pre tabindex="0"><code>python3 labs/service.py restore</code></pre>
+<p>Expected stable fields: <code>missing at restore=2</code>, <code>verified count=10 total=55</code>, <code>missing after replay=0</code>. The seconds field varies with the machine. The intentionally old dump is the failure; matching database names or a zero gap before replay falsifies this lab’s setup. Replay from the fixture, not from the recovered database as “source of truth.” Cleanup removes the dedicated PostgreSQL container (both lab databases) and the temp directories. The target is a separate database, not an independent disaster domain.</p>
+</section>
+<section class="chapter" aria-labelledby="DS21-assess"><h3 id="DS21-assess">Transfer the result</h3>
+<p>Retained input holds keys 1–9, not 10. What may you report after replay?</p>
+<details data-object="disclosure" data-source="DS21-transfer"><summary>Worked answer</summary><p>One key remains missing against the independent opportunity list. Report partial recovery and the evidence gap; do not stop a 'verified full recovery' clock or silently redefine the expected set to nine.</p></details>
+<p><strong>Evidence to keep:</strong> Keep exact source/target names, pre/post gap, elapsed seconds, and which stages the timer excludes.</p>
+<p><strong>Next:</strong> Rehearse compound failures with a controlled baseline and stop rule.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS20">← Previous: DS20</a> <a href="#tracker" data-record="DS21">Record evidence</a> <a rel="next" href="#DS22">Next: DS22 →</a></footer></article>
+<article id="DS22" class="lesson" data-week="12" tabindex="-1" aria-labelledby="DS22-title"><p class="eyebrow">DS22 · Week 12</p><h2 id="DS22-title">Resilience testing</h2><p><strong>Outcome:</strong> Inject one failure at a time, then combine two. Capture the control, stop rule, mitigation and retest.</p><p class="links"><a href="#DS22-lab">Experiment</a> <a href="#DS22-assess">Assessment</a></p><header class="hero"><p class="lede">A retry passes in isolation. Does it still pass when a paused worker resumes after the lease changes?</p></header>
+<section class="chapter" aria-labelledby="DS22-mechanism"><h3 id="DS22-mechanism">Mechanism and worked trace</h3>
+<p>A resilience experiment is a falsifiable prediction about a controlled intervention. First establish a healthy baseline with independent verification. Change one thing; locate the boundary by matching an attempt ID and stable key with evidence at the store. Restore the baseline before adding a second failure. Without this sequence, a test may blame lag for an old writer or blame a killed worker for an unrelated missing fixture.</p>
+<p>Use four runs: the control establishes normal ledger commit and output without a forced stop; then stop one worker after commit, leaving the authoritative effect intact; next test one expired generation in SQL; finally combine worker death and a stalled old attempt using generation 1 after generation 2 is installed. The first failure makes the caller uncertain, the second invalidates old authority. The recovery must use the same identity and a current token. The downstream consumer also sees replayed write intent; its intentional stop before object output is tested independently in DS15. The retained fixture has ten independent expectations and amount total 55. The test ends in verified ten outputs, including a fresh acknowledgement on a retry, not “the worker restarted.”</p>
+<p>The API uses a loopback socket and emits a distinct attempt ID on queue admission (HTTP 202). Two worker slots share a queue of four waiting attempts. Each worker invokes the database through a separate process; the driver kills only the owned child after seeing its post-commit barrier. The result path is independently read from PostgreSQL and local objects. The lease clock is a modeled expiry/generation change; SQL token enforcement and process death are live. This is not a real distributed queue or an object store under host failure. The separate Toxiproxy, Redis, and Kafka protocol checks establish different evidence; merging those checkmarks does not prove a Kafka-to-object exactly-once guarantee.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS22-lab"><h3 id="DS22-lab">Experiment</h3>
+<p>Repository root, Python, Docker with cached PostgreSQL 17, about three minutes. Stop at any unanticipated error, timeout or verifier mismatch; never increase blast radius to obtain a pass. Predict each isolated run before combining. Commands create independent containers with no published database port; no real alerts or shared resources are used.</p>
+<pre tabindex="0"><code>python3 labs/service.py control
+python3 labs/service.py replay
+python3 labs/postgres.py fencing
+python3 labs/service.py resilience
+python3 labs/service.py restore</code></pre>
+<p>Combined run must show the killed-worker barrier, <code>old lease write rejected, no new effect</code>, explicit conflict and <code>verified count=10 total=55</code> before and after replay. Restore must show two missing before replay, zero after, plus elapsed seconds. If an old token writes, or an unknown amount is accepted, halt; examine the generation condition, key constraint and source payload. Reset only by rerunning the disposable command and retest at the same boundaries. The commands own and clean their children, containers and temporary outputs.</p>
+</section>
+<section class="chapter" aria-labelledby="DS22-assess"><h3 id="DS22-assess">Transfer the result</h3>
+<p>Design a second test with a half-open breaker and delayed acknowledgements. What should you measure before changing anything?</p>
+<details data-object="disclosure" data-source="DS22-transfer"><summary>Worked answer</summary><p>Establish a known-good key history and queue/latency baseline; predict probe outcomes and verifier state separately. Inject delay alone, then limit probe capacity, then combine. Stop on a mismatched effect or unexplained traffic, and verify a fresh correct delivery rather than declaring success from the breaker state.</p></details>
+<p><strong>Evidence to keep:</strong> Control, single injections, compound injection, attempt and business identities, stop rule, mitigation, retest, independent reconciliation and timed restore.</p>
+<p><strong>Next:</strong> Export your <a href='#tracker'>evidence</a>. Revisit further-study chapters when you want to defend the replica or coordinator design.</p>
+</section>
+<footer class="links"><a rel="prev" href="#DS21">← Previous: DS21</a> <a href="#tracker" data-record="DS22">Record evidence</a> <a href="#tracker">Record your evidence →</a></footer></article>
+<section class="chapter" id="tracker"><h2>Progress and evidence</h2>
+<p>Completion is separate from lab evidence. Record a live pass only for a run against the actual component, with recovery evidence. Models and unrun live steps do not count. Notes stay in this browser or your exported file; do not enter secrets. Local-file storage varies by browser, so export before moving or closing the course.</p>
+<noscript><p>Progress controls require JavaScript. All chapters and labs work without it.</p></noscript>
+<div id="records" hidden>
+<label for="path">Resume order</label><select id="path"><option value="full">Full course</option><option value="intensive">Intensive</option></select>
+<label for="record">Chapter</label><select id="record"><option value="DS01" data-live="true">DS01 · System models and partial failure</option>
+<option value="DS02" data-live="false">DS02 · Time and ordering</option>
+<option value="DS03" data-live="true">DS03 · Network uncertainty</option>
+<option value="DS04" data-live="false">DS04 · Consistency</option>
+<option value="DS05" data-live="false">DS05 · CAP and PACELC</option>
+<option value="DS06" data-live="true">DS06 · Replication</option>
+<option value="DS07" data-live="false">DS07 · Partitioning and sharding</option>
+<option value="DS08" data-live="false">DS08 · Quorums and consensus</option>
+<option value="DS09" data-live="true">DS09 · Raft and leader election</option>
+<option value="DS10" data-live="true">DS10 · Locks, leases and fencing</option>
+<option value="DS11" data-live="true">DS11 · Transactions and isolation</option>
+<option value="DS12" data-live="true">DS12 · 2PC and sagas</option>
+<option value="DS13" data-live="true">DS13 · Message delivery</option>
+<option value="DS14" data-live="true">DS14 · Idempotency</option>
+<option value="DS15" data-live="true">DS15 · Outbox and CDC</option>
+<option value="DS16" data-live="false">DS16 · Timeouts and retries</option>
+<option value="DS17" data-live="false">DS17 · Backpressure</option>
+<option value="DS18" data-live="false">DS18 · Circuit breakers and bulkheads</option>
+<option value="DS19" data-live="false">DS19 · Cascading failures</option>
+<option value="DS20" data-live="true">DS20 · Integrity and replay</option>
+<option value="DS21" data-live="true">DS21 · Backup and restoration</option>
+<option value="DS22" data-live="true">DS22 · Resilience testing</option></select>
+<label for="lab-status">Lab evidence</label><select id="lab-status"><option value="none">Not run</option><option value="model">Model / local exercise</option><option value="blocked">Live run blocked</option><option value="live">Live verified (self-reported)</option></select>
+<label for="done"><input id="done" type="checkbox"> Lesson complete</label>
+<label for="notes">Evidence and notes</label><textarea id="notes" maxlength="4000" rows="4"></textarea>
+<div class="links"><button id="export" type="button">Export JSON</button><label>Choose a backup <input id="import" type="file" accept=".json,application/json"></label><button id="replace" type="button">Replace progress from selected file</button></div>
+</div><p id="message" role="status"></p></section>
+</main></div>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">Can accepting every request make successful delivery less likely?</p></header>
+<section class="chapter" aria-labelledby="DS17-mechanism"><h3 id="DS17-mechanism">Mechanism and worked trace</h3>
+<p>A queue decouples arrivals from service, but it does not add service capacity. <strong>Backpressure</strong> tells a producer that downstream has limited room; refusal is one signal. With two workers each holding a request for two ticks, nominal capacity is one job per tick in steady state. The fixture sends four per tick for three ticks. More buffer can hide overload briefly but leaves old work waiting behind a burst, well past a useful deadline. Bound both waiting queue slots and in-flight workers; a “bounded queue” in front of an unbounded executor simply moves the backlog.</p>
+<p>The discrete simulator admits a tick’s batch before dispatch. On tick 0 the capacity-three queue accepts three, refuses one, and dispatches two (one remains queued). Tick 1 adds two before becoming full and refuses two. Tick 2 has no spare waiting slots and refuses four; the previous queued work can now be dispatched. At tick 4 an aged entry is canceled rather than dispatched. Age is measured from enqueue to inspection and is not the end-to-end completion latency. The huge-buffer variant refuses nothing, which looks good if you omit age and cancellations, but it leaves work outstanding after the horizon.</p>
+<p>Choose an overload behavior that fits the caller: fail fast with an explicit error, shed optional work, or defer to a durable backlog with a different SLO. Before starting work, drop stale jobs that cannot meet their deadline; cancellation after a commit is not cleanup of the effect. Measure offered and admitted rates, age, in-flight jobs and verified good deliveries together. In a steady stable system Little’s law relates average resident work to throughput times time in system; it is not a shortcut for predicting transient overload from one queue sample.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS17-lab"><h3 id="DS17-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py pressure
+python3 labs/models.py pressure --fault
+python3 labs/models.py pressure</code></pre>
+<p>Bounded run: refused=7, canceled=1 (output spells it <code>cancelled</code>), max dequeued age=3 and queued=0. Huge-buffer run: 0 refusals, 4 canceled and 2 still queued. Zero refusal under saturation does not prove success. A model that dispatches an expired job fails the cancellation rule. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS17-assess"><h3 id="DS17-assess">Transfer the result</h3>
+<p>Changing only the queue size eliminates 503s, but the worker utilization and completion throughput do not change. What should you graph before calling this a fix?</p>
+<details data-object="disclosure" data-source="DS17-transfer"><summary>Worked answer</summary><p>Graph independently verified on-time results, queue age, expired jobs, and offered versus admitted load. A larger queue can turn visible refusal into late loss; stabilize the arrival/service mismatch first.</p></details>
+<p><strong>Evidence to keep:</strong> The queue size, both rates implied by the scenario, age, refusal, cancellations and outstanding count.</p>
+<p><strong>Next:</strong> Reserve capacity for healthy dependencies when one pool stays saturated.</p>
+</section>

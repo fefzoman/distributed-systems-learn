@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">Can an isolated replica answer all reads and still guarantee the freshest completed write?</p></header>
+<section class="chapter" aria-labelledby="DS05-mechanism"><h3 id="DS05-mechanism">Mechanism and worked trace</h3>
+<p>Suppose A and B share a key at version 1 until their link partitions. A acknowledges version 2. After that response, a client invokes a read on B. To B the history looks the same as one in which A never accepted the write. B cannot tell which version is required by linearizability. If it serves v1 it violates that contract in the first history; if it refuses or waits indefinitely, the affected read does not get the required successful result. This is the useful meaning of the <a href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf">CAP trade-off</a>: during partition, cannot guarantee linearizable service and successful completion at every nonfailed replica. A quick error or stale success is not both guarantees.</p>
+<p>Pick per operation. The ledger should withhold authority from an isolated side to avoid two accepted conflicting effects. A separate dashboard might return an explicitly labeled last-known snapshot, disabling any action that depends on it being current. Neither policy makes partitions optional. The systems are not “pick any two forever”: when communication is healthy, both policies can do useful work.</p>
+<p><strong><a href="https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf">PACELC</a></strong> asks a second question: if Partition, Availability or Consistency; Else, Latency or Consistency? In this example a local read takes 2 ms, and coordinating with the authoritative side costs 15 ms extra, or 17 ms. These are chosen scenario values, not benchmarks. Partition policy and ordinary tail-latency policy are distinct; some designs satisfy a strong read locally under a validated lease, but then lease validity and failover assumptions are part of the proof.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS05-lab"><h3 id="DS05-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py partition
+python3 labs/models.py partition --fault
+python3 labs/models.py partition</code></pre>
+<p>With A acknowledging 2, the strong B path returns unavailable; the alternate path returns v1. The illustrative healthy cost stays 2 ms local vs 17 ms coordinated. A reported successful B read of 1 after A’s acknowledgement falsifies the advertised strong guarantee. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS05-assess"><h3 id="DS05-assess">Transfer the result</h3>
+<p>Can you keep the same partition policy for writes but change policy for metrics? What must customers learn from a stale metrics response?</p>
+<details data-object="disclosure" data-source="DS05-transfer"><summary>Worked answer</summary><p>Yes: do not accept ledger effects on the isolated side, while metrics may use labeled best-effort snapshots. Include freshness or version evidence and prohibit decisions requiring an authoritative current read.</p></details>
+<p><strong>Evidence to keep:</strong> Preserve the acknowledgement-before-read condition, the two B outcomes and the separate healthy-path cost decision.</p>
+<p><strong>Next:</strong> Now break down exactly what the writer acknowledged.</p>
+</section>

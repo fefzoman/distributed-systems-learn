@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">The coordinator died after a participant prepared a transaction. May that participant roll it back on its own?</p></header>
+<section class="chapter" aria-labelledby="DS12-mechanism"><h3 id="DS12-mechanism">Mechanism and worked trace</h3>
+<p>A local transaction is not a multi-service decision. In <strong>two-phase commit</strong> a coordinator first asks each participant to prepare. A “yes” means the participant durably records the ability to commit and holds necessary locks. After all vote yes, the coordinator records the commit decision durably and sends it; otherwise it decides abort. A prepared participant recovering after a coordinator crash must learn the decision. If it invents abort while another has heard commit, atomic outcome is broken. Consensus can help replicate a coordinator decision but 2PC, by itself, is not leader election or nonblocking consensus.</p>
+<p>Trace a transfer: A reserves a debit and B prepares the credit. The coordinator writes “commit” before telling A, then stops before telling B. A is committed; B is still prepared. Recover the coordinator’s decision record and issue commit to B. A timer is not evidence of an abort. PostgreSQL’s <a href="https://www.postgresql.org/docs/17/sql-prepare-transaction.html"><code>PREPARE TRANSACTION</code></a> illustrates a durable prepared participant, not a complete coordinator.</p>
+<p>A <strong>saga</strong> instead commits local steps and uses compensations for failed workflows. Reserve one inventory unit (10→9); when shipping cannot start, release that reservation (9→10). The release is a business action that must verify reservation identity and run idempotently. If a timeout causes release to run twice without a guard, stock becomes 11. Compensation cannot erase the fact that observers saw a reservation, or unsend a real notification. Model a separate “compensating” state and make failures of compensation observable, not silent rollbacks.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS12-lab"><h3 id="DS12-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py saga
+python3 labs/models.py saga --fault
+python3 labs/models.py saga</code></pre>
+<p>Safe replay returns stock 10 with two total transitions; retry-keyed release returns 11 with three. A control stock above 10 indicates the compensation effect was not keyed to the reservation. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>With cached PostgreSQL 17 and Docker, run <code>python3 labs/postgres.py prepared</code> from the root (two minutes). The original SQL session exits after preparing. The verifier sees <code>prepared=ds-order visible=0</code>; applying the chosen commit produces <code>visible=1</code>. This is one prepared participant; never leave prepared transactions open on a real database. Container teardown is scoped.</p>
+</section>
+<section class="chapter" aria-labelledby="DS12-assess"><h3 id="DS12-assess">Transfer the result</h3>
+<p>What if the reservation succeeded but its acknowledgement was lost, and shipping cannot start?</p>
+<details data-object="disclosure" data-source="DS12-transfer"><summary>Worked answer</summary><p>Resolve the reservation by its stable key before deciding compensation. If reserved, record one release linked to that reservation. If the outcome is still unknowable, keep the workflow pending instead of crediting stock speculatively.</p></details>
+<p><strong>Evidence to keep:</strong> The prepared state before the decision and the compensation count on retry; distinguish what each experiment proves.</p>
+<p><strong>Next:</strong> Map the trade-off between loss and duplicate processing at a broker boundary.</p>
+</section>

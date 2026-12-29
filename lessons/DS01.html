@@ -1,0 +1,43 @@
+<header class="hero">
+<p class="lede">The inventory worker timed out. Can you tell whether its write failed before you run it again?</p>
+</header>
+<section class="chapter" aria-labelledby="DS01-boundaries">
+<h3 id="DS01-boundaries">One opportunity, two attempts</h3>
+<p>A delivery opportunity is the pair <strong>(source, scheduled UTC interval)</strong>. At 12:00 UTC, inventory has one opportunity; an attempt is one execution for that opportunity. It gets its own ID even when it carries the same key. The next opportunity is 12:10. A delivery is good only if an independent reader can see the correct result strictly before 12:10. In the small-file exercise, correctness means precisely 101, 102 and 103, one per line, in any order. A perfect file from 11:50 is still stale; file contents alone are not freshness evidence.</p>
+<p>A system model names actors, what state each owns, and which events can fail separately. Here the API accepts work, the queue holds it, and a worker reads the queue and writes a durable store. A separate verifier reads the store or the externally visible result against the schedule. Acceptance by the API is not evidence of delivery. A worker can die while the store stays healthy; a store can commit while the reply path fails. This is <em>partial failure</em>, not an all-or-nothing failure of the system.</p>
+<figure id="DS01-boundary-figure" data-object="topology" data-source="delivery-ownership">
+<div class="scroll" role="region" tabindex="0" aria-label="Delivery ownership diagram">
+<svg class="obj-svg" viewBox="0 0 610 165" role="img" aria-labelledby="DS01-diagram-title DS01-diagram-desc">
+<title id="DS01-diagram-title">Who owns each step of delivery?</title>
+<desc id="DS01-diagram-desc">API enqueues work, queue delivers to worker, worker commits to store. The verifier reads the store independently of the worker reply.</desc>
+<defs><marker id="DS01-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>
+<g fill="var(--mint)" stroke="currentColor"><rect x="8" y="45" width="75" height="38"/><rect x="155" y="45" width="80" height="38"/><rect x="300" y="45" width="90" height="38"/><rect x="470" y="45" width="90" height="38"/><rect x="470" y="119" width="90" height="38"/></g>
+<g fill="none" stroke="currentColor" marker-end="url(#DS01-arrow)"><path d="M83 64H155"/><path d="M235 64H300"/><path d="M390 64H470"/><path d="M515 119V83"/></g>
+<g fill="currentColor" text-anchor="middle" font-size="13"><text x="46" y="69">API</text><text x="195" y="69">Queue</text><text x="345" y="69">Worker</text><text x="515" y="69">Store</text><text x="515" y="143">Verifier</text><text x="119" y="54">enqueue</text><text x="268" y="54">deliver</text><text x="430" y="54">commit</text><text x="560" y="105">read</text></g>
+</svg>
+</div>
+<figcaption>The verifier does not infer the store’s state from an acknowledgement on the worker’s path. Broker and external object output are distinct in the final exercise.</figcaption>
+</figure>
+<h3>Two indistinguishable histories</h3>
+<p>World A drops the first request before it changes state. World B commits it and drops the reply. In both worlds the caller observes exactly “timeout.” A timeout is a local decision to stop waiting, not a rollback command. Retrying without any guard leaves one effect in A and two in B. Not retrying leaves zero in A and one in B. No choice based solely on that observation can guarantee one effect in both worlds.</p>
+<p>Instead, bind the original effect and its identity together at the store. The retry checks whether that key already has an effect; if so it returns the previous result. In a real concurrent store, a pre-read alone is insufficient: two workers can simultaneously observe absence. Later chapters use a unique constraint and a transaction. This model uses a single in-memory list so you can see the ambiguity without a database or a scheduler. For a refresher on process failure versus suspension, see the optional <a data-sibling href="../linux/05-linux-processes.html#exercise-4--stop-resume-terminate-and-reap-your-child">Linux child-process exercise</a> (<a href="https://github.com/fefzoman/linux/blob/ca536db95bbcd011d5d1ea53d417cf435885128c/05-linux-processes.html#L675">pinned source</a>).</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS01-lab">
+<h3 id="DS01-lab">Experiment · Make both histories visible</h3>
+<p>From the repository root, with Python 3.10+ and no services, allow five minutes. Predict the caller’s first line and the verifier’s last line in each run. The dispatch is deterministic; no clock or sleeping is involved.</p>
+<pre tabindex="0"><code>python3 labs/ambiguity.py none
+python3 labs/ambiguity.py before
+python3 labs/ambiguity.py after
+python3 labs/ambiguity.py after --dedup</code></pre>
+<p>The control accepts attempt 1 and counts one. Both failure runs say <code>attempt=1 timeout</code> and <code>attempt=2 accepted</code>; the final count is one for <code>before</code> and two for <code>after</code>. The repaired run still times out, but the final count goes back to one. If the unguarded after-commit run counts one, the experiment is not exercising its negative control. No files or processes need cleanup. These are model observations, not a live durability test.</p>
+<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="README.md">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
+<pre tabindex="0"><code>python3 labs/postgres.py isolation</code></pre>
+<p>Expect <code>uncommitted=10 rollback=10</code>, a two-session lost update (11 instead of 12) and a repair (12). This real database test adds a boundary absent from the sequential model: neither session’s private observation forces concurrency to stop. The lab owns and removes its container. <a href="#DS11">DS11</a> explains the SQL interleaving and repeats it with a snapshot conflict.</p>
+</section>
+<section class="chapter" aria-labelledby="DS01-assess">
+<h3 id="DS01-assess">Transfer the result</h3>
+<p>A caller invents a fresh business key after each timeout. Does deduplication still work in world B? Can a successful retry establish that the file was on time?</p>
+<details data-object="disclosure" data-source="identity-transfer"><summary>Worked answer</summary><p>No on both counts. The new key bypasses the guard and admits a second effect. Neither a successful reply nor one stored row proves correct, independently visible output before the next interval.</p></details>
+<ul><li>Draw the five ownership boundaries and both histories.</li><li>Keep both timeout observations and the one/two/one effect counts.</li><li>Explain which two facts a fresh verification must establish: correctness and freshness.</li></ul>
+<p>Next, separate the schedule’s clock, your wait budget and the ordering implied by a causal trace.</p>
+</section>

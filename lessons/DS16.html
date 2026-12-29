@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">If each call has a 35 ms timeout, how can a request with a 90 ms objective spend 114 ms retrying?</p></header>
+<section class="chapter" aria-labelledby="DS16-mechanism"><h3 id="DS16-mechanism">Mechanism and worked trace</h3>
+<p>DS03 established that expiration is an observation, not cancellation of the effect. A per-attempt timeout bounds one wait. A <strong>deadline</strong> is the caller’s total wait boundary. At an entry point set a deadline using monotonic time. Before each attempt, subtract now, and allocate at most the remaining budget to connect, send and receive together. Across a process boundary pass a remaining budget or a wall-clock deadline with explicit clock-error treatment, never an absolute monotonic tick. A child can make a stricter deadline but must not grant itself a fresh parent budget.</p>
+<p>In the example attempt 1 spends 35 ms, jitter waits 5, attempt 2 spends another 35 and waits 4: now 79 ms have elapsed. Attempt 3 can spend only 11 ms. A fresh 35 ms would overrun by 24 ms and might hold a worker after the caller abandoned it. Exponential backoff spaces repeated attempts; <em>full jitter</em> samples from zero to a capped exponential window so synchronized callers do not all retry at one instant. Clamp waits to the deadline, cap attempts, and put the retry policy at one layer. A fixed PRNG seed here makes the trace reproducible; production callers should not share identical jitter sequences.</p>
+<p>Retry a transient classification when you still have time and can safely replay the business key. A 400 validation error or explicit payload conflict does not benefit from retry; treat it as permanent. A 429 or 503 can indicate admission pressure: respect appropriate server guidance and budgets, not blind immediate retries. After an ambiguous commit, do not create a new key to make a retry appear independent. Cancellation needs support downstream; a timeout by itself does not undo committed work.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS16-lab"><h3 id="DS16-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py retries
+python3 labs/models.py retries --fault
+python3 labs/models.py retries</code></pre>
+<p>Seed 7 gives the same jitter in each run. The clamped third wait ends at 90 ms; the reset-per-attempt control overrun finishes at 114 ms. Permanent error uses one attempt. An elapsed time over 90 ms for the clamped trace falsifies the budget; retrying a permanent error is a separate bug. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS16-assess"><h3 id="DS16-assess">Transfer the result</h3>
+<p>At 85 ms a dependency asks you to wait 10 ms before retrying. An attempt is allowed by the counter. What should you do?</p>
+<details data-object="disclosure" data-source="DS16-transfer"><summary>Worked answer</summary><p>Stop: waiting 10 consumes more than the remaining 5, and the attempt counter is not a time grant. Return a bounded failure or hand off durable work with its own contract if the workflow supports it.</p></details>
+<p><strong>Evidence to keep:</strong> Trace attempts, elapsed time, capped backoff and one non-retryable error.</p>
+<p><strong>Next:</strong> Once individual callers are bounded, bound how much work the service admits.</p>
+</section>

@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">If a read quorum intersects a write quorum, does that by itself make a replicated register safe?</p></header>
+<section class="chapter" aria-labelledby="DS08-mechanism"><h3 id="DS08-mechanism">Mechanism and worked trace</h3>
+<p>A quorum is a subset large enough for an operation under a rule. With five replicas A–E, any two subsets of size three intersect because otherwise they would use six distinct members. In general the minimum intersection is max(0, R+W−N). A write to {A,B,C} and a read from {C,D,E} have only C in common. If R=2 and W=3, choose {D,E} and {A,B,C}; no member need know both histories. That is the exact strict inequality: R+W &gt; N, not ≥ N.</p>
+<p>Intersection only gives a witness. If a read returns the fastest response from D rather than comparing versions, it can miss the version at C. Competing writes may also commit conflicting values if replicas accept proposals arbitrarily; two intersecting write sets do not force their common replica to reject either proposal. Protocols define version ordering, conflict handling, persistence, membership changes and what counts as commit. Counting a removed member in a different configuration can invalidate the arithmetic.</p>
+<p>Consensus asks members to agree on one value per decision despite failures. Safety says they do not decide conflicting values; liveness says progress eventually happens under stated timing and fault assumptions. A majority algorithm can preserve safety by refusing to decide without enough reachable members. A message timeout alone is not evidence a competing leader is dead.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS08-lab"><h3 id="DS08-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py quorums
+python3 labs/models.py quorums --fault
+python3 labs/models.py quorums</code></pre>
+<p>The model enumerates all pairs of subsets and finds a minimum intersection of one at R=W=3. R=2 gives zero. If an intersecting control computes zero, find the supposedly disjoint concrete pair; it cannot fit in a set of five. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS08-assess"><h3 id="DS08-assess">Transfer the result</h3>
+<p>With N=7, W=4 and R=4, can an operation survive three known unavailable replicas? Does being able to contact any four replicas prove they can safely choose a leader?</p>
+<details data-object="disclosure" data-source="DS08-transfer"><summary>Worked answer</summary><p>There are four survivors and hence a possible quorum if they can communicate. Election still needs term, vote, freshness and membership rules; the arithmetic alone supplies none.</p></details>
+<p><strong>Evidence to keep:</strong> Keep one minimally intersecting pair and one disjoint pair, then name the additional protocol obligations.</p>
+<p><strong>Next:</strong> Apply those obligations to a leader and a replicated log.</p>
+</section>

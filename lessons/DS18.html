@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">A dependency is failing rapidly. Can a breaker protect healthy work before it opens?</p></header>
+<section class="chapter" aria-labelledby="DS18-mechanism"><h3 id="DS18-mechanism">Mechanism and worked trace</h3>
+<p>A <strong>bulkhead</strong> isolates capacity: separate worker slots, queues or connections for independent dependencies. A <strong>circuit breaker</strong> tracks dependency failures and refuses new calls for a cooling period. Closed means calls are allowed and measured. Open means calls fail fast. Half-open means only a small probe is allowed; the probe’s result decides whether to close or reopen. They solve different problems: a breaker reacts after evidence arrives; a bulkhead reserves healthy capacity while evidence is still accumulating.</p>
+<p>At tick 0, two slow calls occupy both shared slots, so healthy work waits or fails. At tick 1 a second failure reaches the opening threshold. At 2 and 3 the open breaker prevents calls to the bad dependency; at 4 the dependency is probed and succeeds, closing it. This makes shared capacity available on three of five ticks. Isolate capacity and healthy work can run on all five ticks, even though breaker state is the same. The model illustrates binary demand on each tick, not user success under real traffic or tuning recommendations.</p>
+<p>Choose probe concurrency deliberately. If every instance opens and half-opens at the same moment, probes can become the next overload burst. Use independent jitter, maintain timeouts in every state, and treat rejections separately from downstream failure measurements. A fallback may have another contract: serving an old inventory snapshot, plainly marked, is different from claiming a fresh verified delivery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS18-lab"><h3 id="DS18-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py breaker
+python3 labs/models.py breaker --fault
+python3 labs/models.py breaker</code></pre>
+<p>Both runs show closed/open/open/open/half-open/closed. With separate capacity healthy served is 5/5; shared capacity gives 3/5. A healthy request blocked by bad capacity in the isolated run would falsify the model’s reservation. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS18-assess"><h3 id="DS18-assess">Transfer the result</h3>
+<p>The only half-open probe fails. Is it safe to restore full traffic because none of the open-state calls failed downstream?</p>
+<details data-object="disclosure" data-source="DS18-transfer"><summary>Worked answer</summary><p>No. Those calls did not reach the dependency and are not success evidence. Reopen the breaker for a bounded interval and allow a new limited probe; continue serving healthy work through reserved capacity.</p></details>
+<p><strong>Evidence to keep:</strong> Save breaker transitions alongside the healthy-service counts for both pool choices.</p>
+<p><strong>Next:</strong> Follow retries across service layers to see why isolation is necessary at more than one hop.</p>
+</section>

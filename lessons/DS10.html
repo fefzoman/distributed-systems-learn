@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">A worker pauses past its Redis lease. Why can it still corrupt a resource it no longer owns?</p></header>
+<section class="chapter" aria-labelledby="DS10-mechanism"><h3 id="DS10-mechanism">Mechanism and worked trace</h3>
+<p>A lock grants exclusive ownership under a defined failure model. A lease is time-limited: after expiry another worker can acquire it without waiting for the old worker to exit. Redis <code>SET key owner NX PX ttl</code> sets a key only if absent and applies a millisecond expiry. Owner identity matters for release: a blind delete from A can delete B’s lock, so release should atomically compare the stored value and delete only if it equals A’s unique token. See the <a href="https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/">Redis lock protocol notes</a>. Safe release is not safe use of an external resource.</p>
+<p>A holds lease 1 until tick 3 and gets suspended before writing. B acquires at tick 4 and stores its result under generation 2. At tick 6 A resumes precisely where it stopped; the OS did not rerun its earlier lease check. If A’s write is unconditional it replaces B. A <strong>fencing token</strong> is a monotonically increasing generation that the protected resource compares atomically with the write. If generation 2 is installed, generation 1 can no longer mutate that resource. Tokens must come from an authority that does not rewind on failover or restore; a random lease owner string is not an ordered fencing token.</p>
+<p>The SQL exercise stages generation 2 and performs a conditional update from A. Real fencing must happen at <em>every</em> resource whose integrity depends on ownership. In the integrated ledger, generation is locked and checked inside the same transaction as the effect. An unrelated HTTP API that ignores the token cannot be fenced by the ledger constraint; compensate, use a supported idempotency mechanism, or change where the effect occurs.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS10-lab"><h3 id="DS10-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py lease
+python3 labs/models.py lease --fault
+python3 labs/models.py lease</code></pre>
+<p>The injected unfenced run stores “A late” despite expiry at 3 and resume at 6; protected mode keeps B. If the protected value is A, the stale owner was not actually fenced. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>With local Docker and cached images, run <code>python3 labs/postgres.py fencing</code> and <code>python3 labs/components.py redis</code> independently from the root (allow two minutes). SQL expects <code>stale updated=0 winner=2|B</code>; Redis expects expiry, B acquiring, and A’s compare-and-delete returning 0. Neither service alone tests the combined path; DS22 checks that path. Each command cleans its own container.</p>
+</section>
+<section class="chapter" aria-labelledby="DS10-assess"><h3 id="DS10-assess">Transfer the result</h3>
+<p>A checks a lease in Redis immediately before an object PUT. Is the check equivalent to a fenced PUT?</p>
+<details data-object="disclosure" data-source="DS10-transfer"><summary>Worked answer</summary><p>No. A can pause between the check and the PUT. The object store must enforce a version condition as part of the PUT, or a single durable authority must serialize the effect.</p></details>
+<p><strong>Evidence to keep:</strong> Show both stale outcomes, the resource’s generation and why safe Redis release isn’t enough.</p>
+<p><strong>Next:</strong> Next use a transaction to make the generation check and mutation one decision.</p>
+</section>

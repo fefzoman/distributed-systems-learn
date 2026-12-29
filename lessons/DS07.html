@@ -1,0 +1,19 @@
+<header class="hero"><p class="lede">Why did three shards behave like one busy shard and two mostly idle ones?</p></header>
+<section class="chapter" aria-labelledby="DS07-mechanism"><h3 id="DS07-mechanism">Mechanism and worked trace</h3>
+<p>Replication copies a shard; partitioning divides the keyspace into shards with different ownership. Routing by source makes same-source order easier, but the busiest source controls peak load. Eight inventory intervals and two other records are ten distinct business keys. In this fixture a source-key rule sends all eight inventory records to bucket 0. One more key collides there and another lands in bucket 2; the full vector is 9, 0, 1. Routing by the full opportunity can spread writes (4, 3, 3 in the fixture), but whole-source scans then fan out and ordering across different buckets is no longer automatic.</p>
+<p>Production typically routes on a stable function of the key, not the input index used to illustrate a balanced layout here. Changing the shard count under a modulo rule moves data: a hash of 5 maps to bucket 2 at size 3 and bucket 1 at size 4. If both accept writes for the same key during migration, each database’s local uniqueness can hold while you create two effects globally. Move the records <em>and</em> the authority: capture new writes while copying, catch the target up, fence old writers at a routing epoch, and cut traffic over with a verifiable checkpoint. The identity of an opportunity does not include its shard, hostname or migration epoch.</p>
+<p>Changing the routing rule can distribute work across different intervals, but it cannot split one indivisible hot key and preserve single-key serialization without coordination. Ask whether the semantic order you need is per opportunity, per source, or global before changing the key.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS07-lab"><h3 id="DS07-lab">Experiment</h3>
+<p>From the repository root, use Python 3.10+; allow five minutes. Predict how the second run changes the model state before running it.</p>
+<pre tabindex="0"><code>python3 labs/models.py shards
+python3 labs/models.py shards --fault
+python3 labs/models.py shards</code></pre>
+<p>The balanced illustrative run sorts counts as [4, 3, 3], and the source-skew injection reports [9, 1] (zero-volume bucket omitted). If the total count is not ten, routing lost or multiplied input. If the fault disperses inventory over multiple buckets, skew was not injected. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p>
+</section>
+<section class="chapter" aria-labelledby="DS07-assess"><h3 id="DS07-assess">Transfer the result</h3>
+<p>Propose a cutover for a busy key if old and new workers both see the new placement at different times.</p>
+<details data-object="disclosure" data-source="DS07-transfer"><summary>Worked answer</summary><p>Copy and catch up before the cutover. Make the destination accept only the current routing epoch and disable/fence the old destination before the new one accepts writes. Preserve the key and test with a delayed old worker.</p></details>
+<p><strong>Evidence to keep:</strong> The two histograms, a moved hash under 3→4, and an explicit owner cutover.</p>
+<p><strong>Next:</strong> With copies of one shard, learn how intersecting sets provide a witness.</p>
+</section>

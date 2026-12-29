@@ -1,0 +1,33 @@
+<header class="hero"><p class="lede">The database commits but the relay dies before publishing. How does it know what to try again?</p></header>
+<section class="chapter" aria-labelledby="DS15-mechanism"><h3 id="DS15-mechanism">Mechanism and worked trace</h3>
+<p>Publishing before the transaction commits can create an event for an aborted write. Publishing after commit without durable intent can lose the event if the worker dies in between. A <strong>transactional outbox</strong> writes the ledger row and a publication-intent row in the same database transaction. Commit makes both durable under the store’s guarantees; rollback discards both. A relay can scan pending intent or a change-data-capture (CDC) reader can follow committed changes from a log position. Neither method makes delivery acknowledgement and outside writes magically atomic.</p>
+<p>Trace k1: ledger and outbox commit together. Relay writes the downstream consumed row. It stops before creating the object. The independent reader sees no output even though both database effects exist. On replay, the downstream unique event ID rejects a second logical effect, but the relay still materializes the missing object from the stored amount. Do not equate “already consumed” with “object already exists.” The fixture keeps all intent on purpose and uses one relay plus an atomic local file rename; output is independently visible, not proof of a power-loss-safe fsync or a cloud object store guarantee.</p>
+<figure id="DS15-boundaries" data-object="topology" data-source="outbox-boundaries">
+<div class="scroll" role="region" aria-label="Outbox boundaries diagram" tabindex="0">
+<svg class="obj-svg" viewBox="0 0 610 192" role="img" aria-labelledby="DS15-svg-title DS15-svg-desc">
+<title id="DS15-svg-title">Three distinct commit boundaries</title>
+<desc id="DS15-svg-desc">The upstream commit contains ledger and outbox. A relay reads intent and commits the consumer marker separately. A file is created outside both commits; replay can create it even when the marker already exists.</desc>
+<defs><marker id="DS15-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-dasharray="4 3"><rect x="8" y="36" width="146" height="129" rx="6"/><rect x="344" y="72" width="114" height="79" rx="6"/></g>
+<g fill="var(--mint)" stroke="currentColor"><rect x="23" y="61" width="116" height="32"/><rect x="23" y="107" width="116" height="32"/><rect x="218" y="107" width="59" height="32"/><rect x="355" y="107" width="92" height="32"/><rect x="533" y="107" width="66" height="32"/></g>
+<g fill="none" stroke="currentColor" marker-end="url(#DS15-arrow)"><path d="M139 123H218"/><path d="M277 123H355"/><path d="M447 123H533"/></g>
+<g fill="currentColor" text-anchor="middle" font-size="13"><text x="81" y="29">Upstream transaction</text><text x="401" y="64">Downstream transaction</text><text x="566" y="90">File system</text><text x="81" y="82">Ledger effect</text><text x="81" y="128">Outbox intent</text><text x="248" y="128">Relay</text><text x="401" y="128">Consumed</text><text x="566" y="128">Object</text><text x="178" y="113">poll</text><text x="316" y="113">commit</text><text x="498" y="113" font-size="12">materialize</text></g>
+<text x="490" y="165" fill="currentColor" text-anchor="middle" font-size="13">Stop: object absent</text>
+<path d="M490 152V127" fill="none" stroke="currentColor" marker-end="url(#DS15-arrow)"/>
+</svg>
+</div>
+<figcaption>The lab runs one relay. The marker is not the object; replay must still complete materialization to pass independent verification.</figcaption>
+</figure>
+<p>A production publisher often marks intent done only after broker acknowledgement. A crash after publish but before marking done produces duplicate broker deliveries, so the consumer still needs a key and durable marker coupled to its mutation. For CDC plan a stable snapshot-to-log handoff, monitor lag and log retention, and specify what a lost checkpoint does. Polling and CDC differ in discovery, not in their obligation to tolerate redelivery.</p>
+</section>
+<section class="chapter lab" aria-labelledby="DS15-lab"><h3 id="DS15-lab">Experiment</h3>
+<p>Repository root, Python, Docker, cached PostgreSQL 17; allow one minute. Predict consumed count and object count at the injected stop.</p>
+<pre tabindex="0"><code>python3 labs/service.py outbox</code></pre>
+<p>Expect <code>relay stopped after downstream commit, before object</code>. At the barrier the driver checks one consumed row and zero objects; recovery replays retained intent and verifies ten downstream rows and ten objects totaling 55. Replay three identical requests, reject the conflicting one, and repeat materialization; no new logical effect may appear. If object exists before materialization, your stop boundary is wrong. If the consumer skips object creation merely because its marker already exists, reconciliation fails. The script cleans its container and ephemeral directories.</p>
+</section>
+<section class="chapter" aria-labelledby="DS15-assess"><h3 id="DS15-assess">Transfer the result</h3>
+<p>A poller marks its row published, then attempts to send. Where is the loss window? Does moving the mark solve every failure?</p>
+<details data-object="disclosure" data-source="DS15-transfer"><summary>Worked answer</summary><p>Die after marking and before sending and the message is lost. Mark following confirmed publish to close that window, but handle replay after sending and before marking. Deduplicate in the consumer’s own mutation boundary.</p></details>
+<p><strong>Evidence to keep:</strong> Keep ledger/outbox commit reasoning, downstream/object divergence and exact recovery data.</p>
+<p><strong>Next:</strong> Protect that recovery path with a deadline and bounded retries.</p>
+</section>
