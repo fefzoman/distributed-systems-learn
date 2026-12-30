@@ -51,6 +51,12 @@ class Course(unittest.TestCase):
         anchors = [a for tag, a in page.tags if tag == "a"]
         self.assertIn("../c-learn/lessons/29-file-records.html#record-contract",
                       [a.get("href") for a in anchors])
+        self.assertCountEqual(
+            [a["href"] for a in anchors
+             if a.get("href", "").startswith(("../perfomance-learn/", "../performance-learn/"))],
+            [f"../{name}/index.html#PERF{i}" for name in ("perfomance-learn", "performance-learn")
+             for i in range(14, 20)],
+        )
         self.assertNotIn("C-lern", rendered.read_text())
         for i, (key, week, _, _) in enumerate(rows):
             with self.subTest(lesson=key):
@@ -74,14 +80,15 @@ class Course(unittest.TestCase):
                 self.assertEqual(location.scheme, "https")
                 continue
             file = ROOT / location.path if location.path else ROOT / "index.html"
-            if "data-sibling" in attrs and not (ROOT / Path(*Path(location.path).parts[:2])).is_dir():
-                continue
-            self.assertTrue(file.is_file(), target)
-            if location.fragment:
-                other = attributes if file == ROOT / "index.html" else {
-                    a.get("id") for _, a in Page(file).tags
-                }
-                self.assertIn(location.fragment, other, target)
+            with self.subTest(target=target):
+                if "data-sibling" in attrs and not (ROOT / Path(*Path(location.path).parts[:2])).is_dir():
+                    self.skipTest("optional sibling not present")
+                self.assertTrue(file.is_file(), target)
+                if location.fragment:
+                    other = attributes if file == ROOT / "index.html" else {
+                        a.get("id") for _, a in Page(file).tags
+                    }
+                    self.assertIn(location.fragment, other, target)
 
     def test_fixture_contract_and_multiplicities(self):
         fixture = ROOT / "fixtures"

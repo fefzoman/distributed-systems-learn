@@ -13,11 +13,13 @@ Both attempts start with a timeout; the independent effect count changes from tw
 
 Bring Python 3.10+, shell and SQL experience; the course explains the distributed mechanisms from first principles. Choose **Study route → Intensive** for week-ordered Contents, Previous/Next and Resume; Full keeps every chapter in ID order. Follow the marked excerpts, shared experiments and stopping points rather than rerunning every full-course component. Lessons, local assets and models do not require a server or another clone. Go, Minikube and Docker Compose are not required for the supplied labs. Optional relative references use standard sibling clone names (including `c-learn`); the narrative and local fixtures stand on their own.
 
+The performance links in DS17–DS19 use the GitHub clone name `perfomance-learn`. If your sibling clone is named `performance-learn`, use the links labeled **local alias** instead. If neither clone is present, use the local exercise described in each lesson.
+
 Pass evidence is separate from completion. Keep independent observations, not just successful commands. Export the progress JSON before moving the repository or switching browsers. Import is an explicit replacement, not a merge. Lab statuses are self-reported; model-only chapters cannot be marked live.
 
 ## Verification and live labs
 
-Run `make build` after editing lesson fragments, then `make verify` (Python and Node.js). It checks the generated page, curriculum, available sibling fragments, models, actual loopback admission and reply ordering, negative byte/amount fixtures and tracker compatibility. Run `python3 labs/admission.py` for the two-worker, four-slot schedule without Docker. The optional html-compose browser suite uses installed Chrome and Node 22+: run `node ~/.codex/skills/html-compose/scripts/verify.mjs index.html --cases tests/browser-cases.json` if you have the skill installed.
+Run `make build` after editing lesson fragments, then `make verify` (Python and Node.js). It checks the generated page, curriculum, available sibling fragments, models, actual loopback admission and reply ordering, negative byte/amount fixtures and tracker compatibility. Missing sibling directories are reported as skips. Run `python3 labs/admission.py` for the two-worker, four-slot schedule without Docker. The optional html-compose browser suite uses installed Chrome and Node 22+: run `node ~/.codex/skills/html-compose/scripts/verify.mjs index.html --cases tests/browser-cases.json` if you have the skill installed.
 
 Live targets are opt-in. Use only an owned local Docker daemon. The scripts use `--pull=never`; cache the images separately if you wish to run them. No database or broker port is published; the project HTTP API binds an ephemeral port on loopback. All data and credentials are fake. Run commands from the repository root:
 
