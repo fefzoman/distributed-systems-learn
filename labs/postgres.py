@@ -25,6 +25,10 @@ def local_docker():
         host = command("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
     if not host.startswith(("unix://", "npipe://")):
         raise SystemExit("Use an owned local Docker engine (Unix socket or named pipe).")
+    try:
+        command("docker", "info", "--format", "{{.ServerVersion}}", timeout=8)
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(exc.stderr.strip()) from None
 
 
 @contextmanager
@@ -67,8 +71,8 @@ def sql(name, query, db="postgres"):
 
 
 @contextmanager
-def session(name):
-    with subprocess.Popen(psql(name), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+def session(name, db="postgres"):
+    with subprocess.Popen(psql(name, db), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
         lines = Queue()
 

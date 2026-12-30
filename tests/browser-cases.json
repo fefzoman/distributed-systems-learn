@@ -92,5 +92,80 @@
         "selector": "#done"
       }
     ]
+  },
+  {
+    "name": "intensive next follows schedule without losing bookmarks",
+    "steps": [
+      {
+        "op": "fill",
+        "selector": "#path",
+        "value": "intensive"
+      },
+      {
+        "op": "attribute",
+        "selector": "nav[data-route=full]",
+        "name": "hidden",
+        "value": ""
+      },
+      {
+        "op": "attribute",
+        "selector": "nav[data-route=intensive]",
+        "name": "hidden",
+        "value": null
+      },
+      {
+        "op": "click",
+        "selector": "#weeks a[href='#DS06']"
+      },
+      {
+        "op": "attribute",
+        "selector": "#DS06 footer a[rel=next]",
+        "name": "href",
+        "value": "#DS16"
+      },
+      {
+        "op": "click",
+        "selector": "#DS06 footer a[rel=next]"
+      },
+      {
+        "op": "text",
+        "selector": "#DS16-title",
+        "value": "Timeouts and retries"
+      },
+      {
+        "op": "attribute",
+        "selector": "#DS16 footer a[rel=next]",
+        "name": "href",
+        "value": "#DS10"
+      },
+      {
+        "op": "fill",
+        "selector": "#path",
+        "value": "full"
+      },
+      {
+        "op": "click",
+        "selector": "a.brand"
+      },
+      {
+        "op": "click",
+        "selector": "#weeks a[href='#DS06']"
+      },
+      {
+        "op": "attribute",
+        "selector": "#DS06 footer a[rel=next]",
+        "name": "href",
+        "value": "#DS07"
+      },
+      {
+        "op": "click",
+        "selector": "#DS06 footer a[rel=next]"
+      },
+      {
+        "op": "text",
+        "selector": "#DS07-title",
+        "value": "Partitioning and sharding"
+      }
+    ]
   }
 ]

@@ -51,12 +51,29 @@ function record() {
 }
 
 function render() {
-  const next = paths[state.path].find(id => !state.entries[id]?.done);
+  const order = paths[state.path];
+  const next = order.find(id => !state.entries[id]?.done);
   $("resume").href = next ? "#" + next + "-lab" : "#tracker";
   $("resume").textContent = next ? "Resume: " + next + " experiment" : "Path complete · review evidence";
   document.documentElement.dataset.theme = state.theme;
   $("theme").setAttribute("aria-pressed", String(state.theme === "dark"));
   $("path").value = state.path;
+  for (const nav of document.querySelectorAll("[data-route]")) nav.hidden = nav.dataset.route !== state.path;
+  for (const lesson of lessons) {
+    const index = order.indexOf(lesson.id);
+    // Keep optional bookmarks usable without adding them to the intensive sequence.
+    const after = index < 0 ? ids.slice(ids.indexOf(lesson.id) + 1).find(id => order.includes(id)) : order[index + 1];
+    const before = order[(index < 0 ? order.indexOf(after) : index) - 1];
+    for (const link of lesson.querySelectorAll("[data-step]")) {
+      const prev = link.dataset.step === "prev";
+      const neighbor = prev ? before : after;
+      link.href = "#" + (neighbor ?? (prev ? "home" : "tracker"));
+      if (neighbor) link.rel = link.dataset.step;
+      else link.removeAttribute("rel");
+      link.textContent = prev ? (neighbor ? "← Previous: " + neighbor : "← Overview")
+                              : (neighbor ? "Next: " + neighbor + " →" : "Record your evidence →");
+    }
+  }
 }
 
 try {
@@ -66,6 +83,7 @@ try {
   storageWarning = "Saved progress could not be read. Import a backup if available.";
 }
 $("records").hidden = false;
+$("route-choice").hidden = false;
 $("theme").hidden = false;
 if (matchMedia("(max-width:760px)").matches) {
   $("contents").open = false;
@@ -114,7 +132,7 @@ $("replace").onclick = async () => {
   } catch { message("Invalid backup. Current progress kept."); }
 };
 
-function route() {
+function route(event) {
   const target = $(location.hash.slice(1));
   if (target === $("main")) return;
   const panel = target?.closest("article, #tracker") ?? $("home");
@@ -122,6 +140,10 @@ function route() {
   for (const link of document.querySelectorAll("aside nav a")) {
     if (link.hash === "#" + panel.id) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
+  }
+  if (event && target) {
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus({preventScroll: true});
   }
   if (target && target !== panel) target.scrollIntoView();
   else window.scrollTo(0, 0);

@@ -34,7 +34,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     current_token integer;
 BEGIN
-    SELECT token INTO STRICT current_token FROM generation WHERE singleton FOR UPDATE;
+    SELECT token INTO STRICT current_token FROM generation WHERE singleton FOR SHARE;
     IF worker_token <> current_token THEN
         RETURN 'stale';
     END IF;

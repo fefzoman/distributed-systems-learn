@@ -15,7 +15,7 @@ def modules():
 
 def build():
     rows = [row for row in modules() if (ROOT / "lessons" / f"{row[0]}.html").is_file()]
-    nav, weeks, lessons, options = [], [], [], []
+    nav, weeks, intensive, lessons, options = [], [], [], [], []
     groups = {"DS01": "Models & guarantees", "DS07": "Distribution & coordination",
               "DS11": "Effects & replay", "DS16": "Load & recovery"}
     for i, (key, week, title, outcome) in enumerate(rows):
@@ -25,8 +25,8 @@ def build():
             nav.append(f"<p>{groups[key]}</p><ul>")
         nav.append(f'<li><a href="#{key}">{key} · {escape(title)} {"(+)" if week == "+" else ""}</a></li>')
         fragment = (ROOT / "lessons" / f"{key}.html").read_text()
-        previous = f'<a rel="prev" href="#{rows[i-1][0]}">← Previous: {rows[i-1][0]}</a>' if i else '<a href="#home">← Overview</a>'
-        following = f'<a rel="next" href="#{rows[i+1][0]}">Next: {rows[i+1][0]} →</a>' if i+1 < len(rows) else '<a href="#tracker">Record your evidence →</a>'
+        previous = f'<a data-step="prev" rel="prev" href="#{rows[i-1][0]}">← Previous: {rows[i-1][0]}</a>' if i else '<a data-step="prev" href="#home">← Overview</a>'
+        following = f'<a data-step="next" rel="next" href="#{rows[i+1][0]}">Next: {rows[i+1][0]} →</a>' if i+1 < len(rows) else '<a data-step="next" href="#tracker">Record your evidence →</a>'
         lessons.append(f'<article id="{key}" class="lesson" data-week="{week}" tabindex="-1" aria-labelledby="{key}-title">'
                        f'<p class="eyebrow">{key} · {"Further study" if week == "+" else "Week " + week}</p>'
                        f'<h2 id="{key}-title">{escape(title)}</h2><p><strong>Outcome:</strong> {escape(outcome)}</p>'
@@ -36,8 +36,10 @@ def build():
     for week in sorted({w for _, w, _, _ in rows if w != "+"}, key=int):
         links = "".join(f'<li><a href="#{key}">{key} · {escape(title)}</a></li>' for key, w, title, _ in rows if w == week)
         weeks.append(f'<h3 id="week-{week}">Week {week}</h3><ol>{links}</ol>')
+        intensive.append(f'<p>Week {week}</p><ul>{links}</ul>')
     page = (ROOT / "assets/shell.html").read_text()
-    for name, content in (("NAV", nav + ["</ul>"]), ("WEEKS", weeks), ("LESSONS", lessons), ("OPTIONS", options)):
+    for name, content in (("NAV", nav + ["</ul>"]), ("INTENSIVE", intensive), ("WEEKS", weeks),
+                          ("LESSONS", lessons), ("OPTIONS", options)):
         page = page.replace(f"<!--{name}-->", "\n".join(content))
     return page
 

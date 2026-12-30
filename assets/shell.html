@@ -10,7 +10,11 @@
 <header class="mast"><a class="brand" href="#home">Fieldnotes <span>/</span> Distributed systems</a>
 <a href="#tracker">Progress</a><button id="theme" type="button" aria-pressed="false" hidden>Dark theme</button></header>
 <div class="layout">
-<aside><details id="contents" open><summary>Course contents</summary><nav aria-label="Full course"><!--NAV--></nav></details></aside>
+<aside><div id="route-choice" hidden><label for="path">Study route</label>
+<select id="path"><option value="full">Full course</option><option value="intensive">Intensive</option></select></div>
+<details id="contents" open><summary>Course contents</summary>
+<nav aria-label="Full course" data-route="full"><!--NAV--></nav>
+<nav aria-label="Intensive course" data-route="intensive" hidden><!--INTENSIVE--></nav></details></aside>
 <main id="main" tabindex="-1">
 <article id="home"><header class="hero"><p class="eyebrow">Month 3 · Reliability engineering</p>
 <h1>One delivery, <em>despite failure</em></h1>
@@ -19,14 +23,13 @@
 <p class="links"><a class="primary" href="#DS01">Start DS01</a> <a id="resume" href="#DS01-lab">Resume: DS01 experiment</a></p>
 </header>
 <section class="chapter" id="weeks"><h2>Intensive path by week</h2>
-<p>Use this index to prioritize numbered weeks, or follow the full-course contents including the further-study chapters marked +. Week 9 brings the deadline chapter forward.</p>
+<p>Choose Intensive in Study route to use this order for Contents, Resume and Previous/Next. Follow each lesson’s intensive stop and reuse the same lab trace across the week. Optional chapters remain reachable by bookmark and in the full route.</p>
 <!--WEEKS--></section></article>
 <!--LESSONS-->
 <section class="chapter" id="tracker"><h2>Progress and evidence</h2>
 <p>Completion is separate from lab evidence. Record a live pass only for a run against the actual component, with recovery evidence. Models and unrun live steps do not count. Notes stay in this browser or your exported file; do not enter secrets. Local-file storage varies by browser, so export before moving or closing the course.</p>
 <noscript><p>Progress controls require JavaScript. All chapters and labs work without it.</p></noscript>
 <div id="records" hidden>
-<label for="path">Resume order</label><select id="path"><option value="full">Full course</option><option value="intensive">Intensive</option></select>
 <label for="record">Chapter</label><select id="record"><!--OPTIONS--></select>
 <label for="lab-status">Lab evidence</label><select id="lab-status"><option value="none">Not run</option><option value="model">Model / local exercise</option><option value="blocked">Live run blocked</option><option value="live">Live verified (self-reported)</option></select>
 <label for="done"><input id="done" type="checkbox"> Lesson complete</label>

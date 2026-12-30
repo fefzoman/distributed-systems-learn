@@ -42,7 +42,10 @@ def shards(fault):
     items = ["inventory"] * 8 + ["prices", "orders"]
     buckets = Counter(0 if source == "inventory" and fault else i % 3
                       for i, source in enumerate(items))
-    return f"load={sorted(buckets.values(), reverse=True)} keys={len(items)}"
+    costs = [0, 0, 0]
+    for i in range(len(items)):
+        costs[i % 3] += 100 if i == 1 and fault else 1
+    return f"load={sorted(buckets.values(), reverse=True)} keys={len(items)} balanced-cost={costs}"
 
 
 def quorums(fault):

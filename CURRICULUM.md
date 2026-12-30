@@ -4,11 +4,11 @@
 
 Explain partial failure and guarantee a single durable business effect under the tested replay conditions.
 
-**Prerequisites** · Processes, TCP, SQL, Python, container networking and the month-one C checker.
+**Prerequisites** · Processes, TCP, SQL, Python and container networking. The C record checker has a local byte-contract equivalent in DS20.
 
-**Tools** · Python, PostgreSQL, Kafka, Redis, etcd, Docker Compose, Minikube and Toxiproxy. Start with PostgreSQL and add one dependency at a time.
+**Tools** · Python; optional local Docker labs use PostgreSQL, Redpanda (Kafka protocol), Redis, etcd and Toxiproxy. No Compose, Minikube or Go toolchain is required. Start with PostgreSQL and add one dependency at a time.
 
-Follow module order for the complete course. For the intensive path, complete the numbered weeks first. A plus sign marks further study.
+Follow module order for the complete course. For the intensive path choose Intensive in the reader; it sorts by scheduled week and skips the plus-marked IDs. Each assigned lesson states its excerpt, experiment, stop and reusable evidence. A plus sign marks further study.
 
 | ID | Week | Topic | Practical outcome |
 |---|---|---|---|

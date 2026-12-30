@@ -1,4 +1,5 @@
 from collections import Counter
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ from urllib.parse import urlsplit
 from labs.ambiguity import run
 from labs.models import MODELS
 from labs.network import run as network
-from labs.verify_output import check_records, inputs, objects, reconcile
+from labs.verify_output import check_records, inputs, objects, reconcile, record_observation
 from scripts.build import ROOT, modules
 
 
@@ -48,6 +49,9 @@ class Course(unittest.TestCase):
         counts = Counter(a["id"] for _, a in page.tags if "id" in a)
         self.assertEqual(set(counts.values()), {1})
         anchors = [a for tag, a in page.tags if tag == "a"]
+        self.assertIn("../c-learn/lessons/29-file-records.html#record-contract",
+                      [a.get("href") for a in anchors])
+        self.assertNotIn("C-lern", rendered.read_text())
         for i, (key, week, _, _) in enumerate(rows):
             with self.subTest(lesson=key):
                 self.assertEqual(attributes[key]["data-week"], week)
@@ -57,6 +61,7 @@ class Course(unittest.TestCase):
                         suffix = "-boundaries"
                     self.assertIn(key + suffix, attributes)
                 self.assertIn("Worked answer", lesson)
+                self.assertEqual('class="intensive"' in lesson, week != "+")
                 self.assertTrue(any(a.get("href") == "#" + key for a in anchors))
         links = [(tag, a, a.get("href", a.get("src"))) for tag, a in page.tags]
         self.assertEqual([a["href"] for a in anchors if a.get("rel") == "next"], ["#" + v for v in ids[1:]])
@@ -69,7 +74,7 @@ class Course(unittest.TestCase):
                 self.assertEqual(location.scheme, "https")
                 continue
             file = ROOT / location.path if location.path else ROOT / "index.html"
-            if "data-sibling" in attrs and not file.is_file():
+            if "data-sibling" in attrs and not (ROOT / Path(*Path(location.path).parts[:2])).is_dir():
                 continue
             self.assertTrue(file.is_file(), target)
             if location.fragment:
@@ -106,8 +111,61 @@ class Course(unittest.TestCase):
                 objects(Path(folder))
 
     def test_loopback_outcomes(self):
-        self.assertEqual([network(mode) for mode in ("ok", "delay", "drop", "refused")],
-                         [("reply", True), ("timeout", True), ("EOF", True), ("refused", False)])
+        self.assertEqual([network(mode) for mode in ("ok", "before", "delay", "drop", "refused")],
+                         [("reply", True), ("timeout", False), ("timeout", True),
+                          ("EOF", True), ("refused", False)])
+
+    def test_record_contract_and_independent_window(self):
+        start = "2026-01-01T12:00:00Z"
+        key = ("inventory", start)
+        observations = [(None, "unknown"), ("2026-01-01T11:59:59Z", "early"),
+                        (start, "good"), ("2026-01-01T12:09:59.999999Z", "good"),
+                        ("2026-01-01T12:10:00Z", "late")]
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "body"
+            for body in (b"103\n101\n102", b"102\n103\n101\n"):
+                path.write_bytes(body)
+                for observed, verdict in observations:
+                    report = record_observation(path, *key, "example-2", observed, key)
+                    self.assertEqual(report["body_verdict"], "valid")
+                    self.assertEqual(report["delivery_verdict"], verdict)
+                self.assertEqual(record_observation(path, "inventory", start, "example-2", None),
+                                 json.loads((ROOT / "fixtures/observation-v1.json").read_text()))
+                for seen, verdict in ((None, "unknown"), (("prices", start), "wrong-source"),
+                                      (("inventory", "2026-01-01T11:50:00Z"), "wrong-interval")):
+                    self.assertEqual(record_observation(
+                        path, *key, "a", start, seen)["delivery_verdict"], verdict)
+            for body in (b"101\r\n102\r\n103\r\n", b"101\n102\n103\x00", b"101\n102\n",
+                         b"101\n102\n102\n", b"101\n102\n103\n104", b"101\n102\n103\n\n"):
+                with self.subTest(body=body):
+                    path.write_bytes(body)
+                    self.assertTrue(any(check_records(path).values()))
+                    self.assertEqual(record_observation(
+                        path, *key, "a", start, key)["delivery_verdict"], "invalid")
+            with self.assertRaises(ValueError):
+                record_observation(path, "inventory", "2026-01-01T12:01:00Z", "a", None)
+
+    def test_object_cli_detects_swapped_amounts_at_same_count_and_sum(self):
+        with TemporaryDirectory() as folder:
+            wanted = inputs()
+            files = [Path(folder) / (key.replace(":", "") + ".json") for key, _ in wanted]
+            def write(pairs):
+                for file, pair in zip(files, pairs):
+                    file.write_text(json.dumps(pair))
+            def verify():
+                return subprocess.run([sys.executable, "labs/verify_output.py", folder],
+                                      cwd=ROOT, capture_output=True, text=True, timeout=5)
+
+            mutated = [(wanted[0][0], 2), (wanted[1][0], 1), *wanted[2:]]
+            self.assertEqual(sum(v for _, v in mutated), 55)
+            self.assertEqual(len(mutated), 10)
+            write(mutated)
+            negative = verify()
+            self.assertEqual(negative.returncode, 1)
+            self.assertIn(str(wanted[0]), negative.stdout)
+            self.assertIn(str(mutated[0]), negative.stdout)
+            write(wanted)
+            self.assertEqual(verify().returncode, 0)
 
     def test_models_have_discriminating_evidence(self):
         observations = {
@@ -127,6 +185,7 @@ class Course(unittest.TestCase):
             "cascade": ("leaf-attempts=12 capacity=60 excess=0", "leaf-attempts=324 capacity=60 excess=264"),
         }
         self.assertEqual(set(observations), set(MODELS))
+        self.assertIn("balanced-cost=[4, 102, 3]", MODELS["shards"](True))
         for name, (control, fault) in observations.items():
             with self.subTest(model=name):
                 self.assertIn(control, MODELS[name](False))

@@ -5,11 +5,15 @@ const vm = require("node:vm");
 
 function course({failStorage = false, initial = null} = {}) {
   const nodes = Object.fromEntries(["record", "done", "notes", "lab-status", "records",
-    "theme", "path", "contents", "resume", "export", "import", "replace", "message",
+    "theme", "path", "route-choice", "contents", "resume", "export", "import", "replace", "message",
     "main", "home", "tracker"]
     .map(id => [id, {setAttribute() {}}]));
-  const id = (value, live) => ({value, id: value, dataset: {week: "9", live}});
-  const lessons = [id("DS01", "true"), id("DS02", "false")];
+  const id = (value, live, week = "9") => {
+    const steps = ["prev", "next"].map(step => ({dataset: {step}, removeAttribute() {}}));
+    return {value, id: value, dataset: {week, live}, steps, querySelectorAll: () => steps};
+  };
+  const lessons = [id("DS01", "true"), id("DS02", "false"), id("DS06", "true"),
+    id("DS07", "false", "+"), id("DS10", "true", "10"), id("DS16", "false")];
   const liveOption = {};
   Object.assign(nodes.record, {value: "DS01", options: lessons});
   nodes["lab-status"].querySelector = () => liveOption;
@@ -45,7 +49,7 @@ function course({failStorage = false, initial = null} = {}) {
     nodes.import.files = [{size: 500, text: async () => JSON.stringify(backup)}];
     await nodes.replace.onclick();
   };
-  return {nodes, liveOption, snapshot, restore, stored: () => stored};
+  return {nodes, lessons, liveOption, snapshot, restore, stored: () => stored};
 }
 
 test("notes, completion and theme round-trip; resume points to the next experiment", async () => {
@@ -75,4 +79,23 @@ test("unavailable storage keeps in-memory notes; invalid backup cannot replace t
   app.nodes.record.value = "DS02";
   app.nodes.record.onchange();
   assert.equal(app.liveOption.disabled, true);
+});
+
+test("v1 backup resumes and navigates in intensive order after reload, keeping optional records", async () => {
+  const app = course();
+  const done = {lab: "model", done: true, notes: "retained"};
+  const backup = {version: 1, path: "intensive", theme: "dark",
+    entries: {DS01: done, DS02: done, DS06: done, DS07: {...done, done: false}}};
+  await app.restore(backup);
+  const reload = course({initial: app.stored()});
+  const steps = name => reload.lessons.find(lesson => lesson.id === name).steps.map(link => link.href);
+  assert.deepEqual(await reload.snapshot(), backup);
+  assert.equal(reload.nodes.resume.href, "#DS16-lab");
+  assert.deepEqual(steps("DS06"), ["#DS02", "#DS16"]);
+  assert.deepEqual(steps("DS16"), ["#DS06", "#DS10"]);
+  assert.deepEqual(steps("DS07"), ["#DS16", "#DS10"]);
+  reload.nodes.path.value = "full";
+  reload.nodes.path.onchange();
+  assert.equal(reload.nodes.resume.href, "#DS07-lab");
+  assert.deepEqual(steps("DS06"), ["#DS02", "#DS07"]);
 });

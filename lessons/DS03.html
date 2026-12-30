@@ -1,4 +1,5 @@
 <header class="hero"><p class="lede">When a client sees a timeout, which part of the network actually failed?</p></header>
+<p class="intensive"><strong>Intensive · Week 9.</strong> Read <a href="#DS03-mechanism">the t=0–5 trace</a>. At the <a href="#DS03-lab">experiment</a>, run the six loopback cases; skip proxy setup. Stop after the <a href="#DS03-assess">transfer question</a>. Keep the same-timeout/different-effect pair for Case A.</p>
 <section class="chapter" aria-labelledby="DS03-mechanism"><h3 id="DS03-mechanism">Mechanism and worked trace</h3>
 <p>A connection refusal is a transport-level result: the attempted socket connection was rejected. It is not an HTTP error and not proof about another endpoint or earlier attempt. A connection can also succeed yet produce end-of-stream (EOF) before an application reply. At that point the server may have written the data. TCP acknowledges bytes at the transport layer, not business commits. A packet black hole may produce neither a prompt refusal nor EOF; if a deadline expires first, the client merely observed no reply in its window.</p>
 <p>At t=0 connect; at t=1 send; at t=2 the listener records the effect. If the listener sends at t=3 the control succeeds. If its reply is held past the caller’s t=5 cutoff, the caller reports timeout, although the listener’s effect is true. If the listener closes instead without sending, the caller sees EOF and the effect is still true. Refuse a new connection before any listener receives bytes, and our local fixture has no effect. That last inference depends on isolation and this single attempt; production clients may have retried elsewhere.</p>
@@ -7,11 +8,12 @@
 <section class="chapter lab" aria-labelledby="DS03-lab"><h3 id="DS03-lab">Experiment</h3>
 <p>Repository root, Python 3.10+, three minutes. The script binds an ephemeral loopback port; predict the caller result and server evidence separately.</p>
 <pre tabindex="0"><code>python3 labs/network.py ok
+python3 labs/network.py before
 python3 labs/network.py delay
 python3 labs/network.py drop
 python3 labs/network.py refused
 python3 labs/network.py ok</code></pre>
-<p>Expect client replies <code>reply</code>, <code>timeout</code>, <code>EOF</code>, <code>refused</code>, <code>reply</code>. Only refused has <code>server-effect=False</code>. A reply in delay mode would falsify the held-response setup; an absent effect there needs investigation of thread scheduling or the send. Removing the injection restores the reply. The script closes both sockets and joins its own thread. For a separately isolated proxy test with cached images, use <code>python3 labs/components.py proxy</code> (setup in README); expect direct response, delayed proxy timeout, then successful response after removing the toxic.</p>
+<p>Expect <code>reply</code>, <code>timeout</code>, <code>timeout</code>, <code>EOF</code>, <code>refused</code>, <code>reply</code>. Both before-send and refused have <code>server-effect=False</code>. <code>before</code> deliberately holds the send after connecting; <code>delay</code> holds the reply after the effect. A crash after commit but before reply can produce the latter timeout too if the caller sees silence instead of EOF. A reply in delay mode would falsify the held-response setup; an absent effect there needs investigation of thread scheduling or the send. Removing the injection restores the reply. The script closes both sockets and joins its own thread. For a separately isolated proxy test with cached images, use <code>python3 labs/components.py proxy</code> (setup in README); expect direct response, delayed proxy timeout, then successful response after removing the toxic.</p>
 </section>
 <section class="chapter" aria-labelledby="DS03-assess"><h3 id="DS03-assess">Transfer the result</h3>
 <p>An operator reaches the verifier but the worker times out on a commit. Can the operator conclude that the primary is down? What observation would resolve this one key?</p>

@@ -1,4 +1,4 @@
-"""Classify three loopback outcomes without contacting a remote endpoint."""
+"""Classify loopback outcomes without contacting a remote endpoint."""
 import argparse
 import socket
 from threading import Event, Thread
@@ -35,7 +35,8 @@ def run(mode):
         try:
             with socket.create_connection(address, timeout=1) as client:
                 client.settimeout(.25)
-                client.sendall(b"write")
+                if mode != "before":
+                    client.sendall(b"write")
                 outcome = "reply" if client.recv(16) else "EOF"
         except ConnectionRefusedError:
             outcome = "refused"
@@ -50,6 +51,6 @@ def run(mode):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("ok", "delay", "drop", "refused"))
+    parser.add_argument("mode", choices=("ok", "before", "delay", "drop", "refused"))
     outcome, changed = run(parser.parse_args().mode)
     print(f"client={outcome} server-effect={changed}")

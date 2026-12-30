@@ -1,47 +1,36 @@
-# Implementation and acceptance
+# Mechanisms and evidence
 
-Source of scope: [CURRICULUM.md](CURRICULUM.md), unchanged. Baseline: senior data/platform engineer, new to distributed guarantees. Follow IDs in order for the whole course; week 9 moves DS16 forward and skips optional DS07–09/12, so no intensive lesson may rely on them.
+Authored chapters live in `lessons/`; `make build` regenerates `index.html`. Full order preserves optional chapters and bookmarks; intensive order is 9 → 10 → 11 → 12, with DS16 moved into week 9. Use the stops in each chapter to share runs within the existing study blocks.
 
-| Lesson | Entry knowledge | Evidence target | Status | Next action |
+| ID | Mechanism | Authored path | Changed case | Evidence / verification |
 |---|---|---|---|---|
-| [DS01](index.html#DS01) | Python and process basics | deterministic retries | Accepted; Model + live SQL bridge | Run [DS01 experiment](index.html#DS01-lab) |
-| [DS02](index.html#DS02) | DS01 | clock trace | Accepted; Model verified | Run [DS02 experiment](index.html#DS02-lab) |
-| [DS03](index.html#DS03) | DS01–02 | loopback / proxy | Accepted; Loopback + Toxiproxy verified | Run [DS03 experiment](index.html#DS03-lab) |
-| [DS04](index.html#DS04) | DS02–03 | session guarantees | Accepted; Model verified | Run [DS04 experiment](index.html#DS04-lab) |
-| [DS05](index.html#DS05) | DS03–04 | partition decisions | Accepted; Model verified | Run [DS05 experiment](index.html#DS05-lab) |
-| [DS06](index.html#DS06) | DS04–05 | ack/lag | Accepted; Model + PostgreSQL streaming verified | Run [DS06 experiment](index.html#DS06-lab) |
-| [DS07](index.html#DS07) | DS06 or DS04 | skew and routing epoch | Accepted; Model verified | Run [DS07 experiment](index.html#DS07-lab) |
-| [DS08](index.html#DS08) | DS06 | quorum intersections | Accepted; Model verified | Run [DS08 experiment](index.html#DS08-lab) |
-| [DS09](index.html#DS09) | DS08 | term and quorum loss | Accepted; Trace + live etcd verified | Run [DS09 experiment](index.html#DS09-lab) |
-| [DS10](index.html#DS10) | DS02, DS04 | fenced write | Accepted; Model + Redis lease + SQL fencing verified | Run [DS10 experiment](index.html#DS10-lab) |
-| [DS11](index.html#DS11) | DS01, DS10 | two SQL sessions | Accepted; Two live PostgreSQL sessions verified | Run [DS11 experiment](index.html#DS11-lab) |
-| [DS12](index.html#DS12) | DS11 | prepared and compensated state | Accepted; Saga model + live prepared participant verified | Run [DS12 experiment](index.html#DS12-lab) |
-| [DS13](index.html#DS13) | DS01, DS11 | offset / effect crash matrix | Accepted; Crash model + live Kafka protocol (Redpanda) verified | Run [DS13 experiment](index.html#DS13-lab) |
-| [DS14](index.html#DS14) | DS11, DS13 | stable key, replay, conflict | Accepted; Live PostgreSQL replay and conflict verified | Run [DS14 experiment](index.html#DS14-lab) |
-| [DS15](index.html#DS15) | DS13–14 | outbox and sink replay | Accepted; Live downstream replay and object repair verified | Run [DS15 experiment](index.html#DS15-lab) |
-| [DS16](index.html#DS16) | DS02–03 | deadline budget | Accepted; Model verified | Run [DS16 experiment](index.html#DS16-lab) |
-| [DS17](index.html#DS17) | DS16 | bounded admission | Accepted; Model verified | Run [DS17 experiment](index.html#DS17-lab) |
-| [DS18](index.html#DS18) | DS16–17 | isolated pools | Accepted; Model verified | Run [DS18 experiment](index.html#DS18-lab) |
-| [DS19](index.html#DS19) | DS16–18 | amplification | Accepted; Model verified | Run [DS19 experiment](index.html#DS19-lab) |
-| [DS20](index.html#DS20) | DS01, DS14–15 | independent reconciliation | Accepted; Fixture mutation + live ledger reconciliation verified | Run [DS20 experiment](index.html#DS20-lab) |
-| [DS21](index.html#DS21) | DS11, DS20 | timed clean restore | Accepted; Timed independent restore verified | Run [DS21 experiment](index.html#DS21-lab) |
-| [DS22](index.html#DS22) | Core weeks | fault matrix and integrated retest | Accepted; Live compound worker/SQL fault verified | Run [DS22 experiment](index.html#DS22-lab) |
+| DS01 | Partial failure and ownership | [DS01](lessons/DS01.html) | Same timeout, different commit histories | One/two/one effect test; live SQL bridge passed |
+| DS02 | UTC, monotonic elapsed and causality | [DS02](lessons/DS02.html) | Wall inversion, failed clock merge | 5→6 vs 5→3 tested |
+| DS03 | Transport versus application outcomes | [DS03](lessons/DS03.html) | Before-send timeout versus after-effect delay | Same client symptom, different loopback effect tested; live proxy passed |
+| DS04 | Read floors and real-time order | [DS04](lessons/DS04.html) | Returning/writer/newcomer read v1 | Floor violations and catch-up tested |
+| DS05 | CAP and PACELC | [DS05](lessons/DS05.html) | A commits, B isolated | Refusal vs v1; 2/17 ms model tested |
+| DS06 | WAL transport, durability and apply | [DS06](lessons/DS06.html) | Remote flush while read is stale | 2/7 ms gaps tested; live standby passed |
+| DS07 | Shard placement and authority | [DS07](lessons/DS07.html) | Same key counts, one expensive key | cost [4,102,3] tested; moved-key epoch reasoning |
+| DS08 | Intersection and voting constraints | [DS08](lessons/DS08.html) | C can double-vote | R+W intersection matrix tested |
+| DS09 | Terms, log matching and commit | [DS09](lessons/DS09.html) | Old leader returns with uncommitted x | Prefix trace tested; Case B; live etcd passed |
+| DS10 | Resource-side fencing | [DS10](lessons/DS10.html) | Different keys share lock; token advance conflicts | Expired-owner model tested; live SQL fence-lock and Redis passed |
+| DS11 | Isolation and lost update | [DS11](lessons/DS11.html) | Two literal 11 updates vs atomic increments | live 11/12/40001 path passed |
+| DS12 | Prepared decisions and compensation | [DS12](lessons/DS12.html) | Unresolved prepare vs duplicated release | Saga 10/11 tested; live prepared participant passed |
+| DS13 | Commit versus consumer offset | [DS13](lessons/DS13.html) | Crash on either side of ack | Offset/effect model tested; live Kafka protocol (Redpanda) passed |
+| DS14 | Stable key and unique constraint | [DS14](lessons/DS14.html) | Killed worker, raced absent key and conflicting amount | Independent ten-key fixture and bad-value test; live SQL race and replay passed |
+| DS15 | Atomic intent and external publication | [DS15](lessons/DS15.html) | Consumer commit without object; fresh relay process | live consumed/object divergence and relay restart passed |
+| DS16 | Total deadline and retry policy | [DS16](lessons/DS16.html) | Third wait has 11 ms remaining | 90/114 ms test; Case A |
+| DS17 | Bounded admission and per-attempt results | [DS17](lessons/DS17.html) | Seventh refused; reverse completion; cancelled/expired | Repeated loopback schedule, cleanup and pressure model tested |
+| DS18 | Bulkheads and half-open probes | [DS18](lessons/DS18.html) | Same breaker, shared worker pool | 3/5 vs 5/5 model tested |
+| DS19 | Multiplicative feedback | [DS19](lessons/DS19.html) | 324 leaf calls from 12 offers | Contained 12 vs 324 tested; Case D |
+| DS20 | Byte integrity and independent freshness | [DS20](lessons/DS20.html) | Same count/sum swap; exact window closure | Byte, report and deliberate bad CLI tests |
+| DS21 | Isolated restore and retained replay | [DS21](lessons/DS21.html) | Verified eight-key prefix, two missing keys | Case C; live second-container restore passed |
+| DS22 | Overlap and operational verification | [DS22](lessons/DS22.html) | Delayed reply, relay stop and stale token | Incident E offline; live compound injection passed |
 
-## Learner review and visual decisions
+Model milliseconds and fixture UTC observations are not live latency or freshness results. Docker targets deliberately use cached images and only uniquely named local resources. `make build` and `make verify` pass (12 Python tests, 3 Node tests). The loopback regression repeats the deterministic schedule three times and checks driver failure releases queued waiters. The negative CLI checks reject duplicate records and swapped ledger values before the repaired controls pass.
 
-The checkout had specifications but no lessons, runnable experiments or reader. Authoring and follow-up review covered 22/22 chapters in both prerequisite orders (structured simulation, not a human completion study). DS01–06 establish opportunity identity, causality, timeout ambiguity, session floors, partition choices and replication stages. DS07–09 apply those stages to keys, replica sets and majority decisions; intensive readers can skip them before fencing because DS10 defines lease generations independently. DS10–15 establish the store boundary, version checking, transactions, offsets and durable replay. DS16 only requires clocks and network uncertainty, so it works in week 9. DS17–19 extend budget reasoning through the pools. DS20–22 apply the same key to historical misses, recovery and fault-driven verification.
+`make integration-postgres` and `make integration-components` pass separately using cached local images after the initial daemon connection failure. PostgreSQL 17.11 reconciles the ten exact effects and total 55 after worker and relay restart, three identical retries, a conflict and an old-generation rejection. Restore independently verifies the eight-key prefix before replay and all ten keys after it.
 
-Major traps corrected while writing/reviewing: a timeout cannot distinguish the two commit histories (DS01); session watermarks must protect both readers and writers, without claiming global linearizability (DS04); remote flush is not replay (DS06); an etcd timeout is not final abort (DS09); a transaction’s conflict and a relay’s missing object are separate recovery decisions (DS14–15); timing restore ends at independent verification (DS21); the capstone isolates failures before combining two (DS22). Each exercise has a control or contrast, a falsifier, repair and transfer answer. Lab evidence is distinguished from theory and from production guarantees.
+The C sibling was absent in the workspace. The standard `c-learn/lessons/29-file-records.html#record-contract` resolution was checked in a disposable layout with upstream lesson 29; other sibling links were checked against installed files. The stock Chrome harness reports the absent optional C link at both sizes in this checkout, not a reader failure. The inline contract and fixtures require no C checkout. Chrome passed 326 checks in the disposable layout, including both 1440 px and 390 px, native keyboard navigation, and importing a v1 backup and resuming after reload.
 
-Topology is most useful for DS01 (who owns which edge) and DS15 (what is inside each commit). DS13 uses a crash-point matrix, which makes comparison across all crash placements more direct than a diagram. Other chapters use explicit causal/event traces, worked arithmetic or executable schedules as the smallest useful representation; production measurements are not inferred from them.
-
-Visual references: Linux process lesson and theme; Kubernetes first listener and diagram; C records contract (checkout is `../C-lern`); SRE shell and progress backup. No sibling code or assets copied. Course links provide the checked sibling sections and pinned source lines; the course works independently.
-
-## Verification ledger
-
-- `make verify`: generated page in sync; six Python checks (22 chapter IDs, next/previous, optional and required links/assets/fragments, loopback outcomes, all model branches, fixtures and one-byte-level mutation) and two Node progress tests. The mutated copy of the good file fails the CLI with status 1; the unmodified fixture passes. JSON progress round-trip, invalid-import retention, storage fallback and model/live eligibility are exercised by the tracker tests.
-- html-compose: 25 objects, two labeled SVG diagrams; Chrome smoke/custom checks at desktop and 390 CSS pixels cover theme, start, assessment disclosure, next link and resume. Figure previews were also inspected in light and dark. An additional headless Chrome check exercised direct chapter routes, browser File input, rejected an invalid backup, inspected the exported Blob and checked resume. OS picker/download UI was not manually tested. This is not a screen-reader or full accessibility audit.
-- `make integration`: local Docker 29.1.3, Python 3.13.18, Node 22.24.0, Chrome 159, PostgreSQL 17.11, Redis 7.4.2, etcd 3.5.21, Toxiproxy 2.12.0 and Redpanda 26.2.6. Live ledger and files reconcile to 10 / 55; three identical retries preserve effects, conflicting payload and stale generation are rejected. The restore target starts two keys short, then reaches 10 / 55 with zero missing; observed verified durations were 4.860 s and 12.222 s in separate runs. The latency/restore times are observations of these intentionally small local runs, not benchmarks. A rerun passed the PostgreSQL and service targets but surfaced an alternate etcd timeout diagnostic; after accepting that bounded failure, the complete component target passed again.
-- Not exercised: Apache Kafka binaries (Redpanda supplies the Kafka protocol), Compose/Minikube deployment, distributed object storage, cloud recovery or power-loss durability. The lease-generation change in the capstone is an explicit state change, not a production lease clock. Live-pass labels apply only to the actual component and boundary exercised.
-
-Next learner task: open [DS01](index.html#DS01), predict both histories and run its experiment before starting the PostgreSQL bridge.
+Limits: no broker-to-SQL atomic transaction, persistent queue, remote object store, cross-host disaster recovery or power-loss guarantee. A timed-out running operation cannot be rolled back by its caller. Start with [DS01](index.html#DS01).
