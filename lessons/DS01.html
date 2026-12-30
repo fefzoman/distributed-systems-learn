@@ -39,7 +39,7 @@ python3 labs/ambiguity.py before
 python3 labs/ambiguity.py after
 python3 labs/ambiguity.py after --dedup</code></pre>
 <p>The control accepts attempt 1 and counts one. Both failure runs say <code>attempt=1 timeout</code> and <code>attempt=2 accepted</code>; the final count is one for <code>before</code> and two for <code>after</code>. The repaired run still times out, but the final count goes back to one. If the unguarded after-commit run counts one, the experiment is not exercising its negative control. No files or processes need cleanup. These are model observations, not a live durability test.</p>
-<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="README.md">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
+<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="#lab-setup">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
 <pre tabindex="0"><code>python3 labs/postgres.py isolation</code></pre>
 <p>Expect <code>uncommitted=10 rollback=10</code>, a two-session lost update (11 instead of 12) and a repair (12). This real database test adds a boundary absent from the sequential model: neither session’s private observation forces concurrency to stop. The lab owns and removes its container. <a href="#DS11">DS11</a> explains the SQL interleaving and repeats it with a snapshot conflict.</p>
 </section>

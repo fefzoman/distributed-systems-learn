@@ -7,7 +7,7 @@ python3 labs/ambiguity.py after
 python3 labs/ambiguity.py after --dedup
 ```
 
-Both attempts start with a timeout; the independent effect count changes from two to one. This is a model, not a live-pass result. Next run the PostgreSQL bridge in DS01 when Docker is ready, or continue to [DS02](index.html#DS02). [Curriculum](CURRICULUM.md) · [Coverage and evidence](plan.md) · [Progress tracker](index.html#tracker).
+Both attempts start with a timeout; the independent effect count changes from two to one. This is a model, not a live-pass result. Next run the PostgreSQL bridge in DS01 when Docker is ready, or continue to [DS02](index.html#DS02). [Coverage and evidence](plan.md) · [Progress tracker](index.html#tracker).
 
 ## Setup and use
 

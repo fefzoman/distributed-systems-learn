@@ -51,9 +51,53 @@
 <article id="home"><header class="hero"><p class="eyebrow">Month 3 · Reliability engineering</p>
 <h1>One delivery, <em>despite failure</em></h1>
 <p class="lede">A data delivery runs every ten minutes. The worker times out. The customer still needs one correct, fresh result. Learn to reason about the guarantee from both sides of the write.</p>
-<p>For experienced data and platform engineers: bring Python, SQL, shell, processes, TCP and container fundamentals. No Go, server or network connection is needed to read. Begin with a Python model; add disposable components as evidence demands. <a href="README.md">Setup and verification</a>.</p>
+<p>For experienced data and platform engineers: bring Python, SQL, shell, processes, TCP and container fundamentals. No Go, server or network connection is needed to read. Begin with a Python model; add disposable components as evidence demands. Run <code>make verify</code> with Python 3.10+ and Node.js.</p>
+<section class="chapter" id="lab-setup"><h2>Optional live labs</h2>
+<p>Use only an owned local Docker daemon. The scripts use <code>--pull=never</code>; cache the images separately if you wish to run them. No database or broker port is published; the project HTTP API binds an ephemeral port on loopback. All data and credentials are fake. Run commands from the repository root:</p>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr class="header">
+<th>Command</th>
+<th>Cache first</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>make integration-postgres</code></td>
+<td><code>postgres:17</code></td>
+<td>Two physical SQL sessions, paused streaming standby, prepared transaction, fencing, shared fencing lock, concurrent same-key replay, relay restart, isolated restore and compound failure</td>
+</tr>
+<tr class="even">
+<td><code>python3 labs/components.py proxy</code></td>
+<td><code>ghcr.io/shopify/toxiproxy:2.12.0</code>, <code>python:3.13.16-slim-bookworm</code></td>
+<td>Delayed TCP reply and removable fault</td>
+</tr>
+<tr class="odd">
+<td><code>python3 labs/components.py etcd</code></td>
+<td><code>quay.io/coreos/etcd:v3.5.21</code></td>
+<td>Three-member cluster loses and restores quorum</td>
+</tr>
+<tr class="even">
+<td><code>python3 labs/components.py redis</code></td>
+<td><code>redis:7.4.2-alpine</code></td>
+<td>Expiring lease and owner-safe release</td>
+</tr>
+<tr class="odd">
+<td><code>python3 labs/components.py broker</code></td>
+<td><code>redpandadata/redpanda:v26.2.6</code></td>
+<td>Kafka protocol position and explicit replay, not Apache Kafka binaries</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>make integration</code> runs all rows. Runs are bounded, use fresh resources and clean their own containers, anonymous volumes, internal networks and temporary outputs. If interrupted by a hard kill, inspect <code>docker ps -a --filter name=ds-course-</code> and remove only resources from your own interrupted run, by exact name. Never prune. No cloud accounts, alerts or existing Kubernetes clusters are involved.</p>
+</section>
 <p class="links"><a class="primary" href="#DS01">Start DS01</a> <a id="resume" href="#DS01-lab">Resume: DS01 experiment</a></p>
 </header>
+<details><summary>What to demonstrate in the integrated lab</summary>
+<p>Build a Python API, queue, bounded workers, PostgreSQL ledger, object output and independent verifier. Kill a worker after commit. Retry three of ten IDs, submit a conflict and restore to a separate target. Repeat with lag or an expired lease.</p>
+<p><strong>Pass criteria</strong> · Show one effect per valid key, ten outputs totaling 55 for inputs 1–10, one explicit conflict and no additional effects after replay. Measure recovery and document effects outside the transaction.</p>
+</details>
 <section class="chapter" id="weeks"><h2>Intensive path by week</h2>
 <p>Choose Intensive in Study route to use this order for Contents, Resume and Previous/Next. Follow each lesson’s intensive stop and reuse the same lab trace across the week. Optional chapters remain reachable by bookmark and in the full route.</p>
 <h3 id="week-9">Week 9</h3><ol><li><a href="#DS01">DS01 · System models and partial failure</a></li><li><a href="#DS02">DS02 · Time and ordering</a></li><li><a href="#DS03">DS03 · Network uncertainty</a></li><li><a href="#DS04">DS04 · Consistency</a></li><li><a href="#DS05">DS05 · CAP and PACELC</a></li><li><a href="#DS06">DS06 · Replication</a></li><li><a href="#DS16">DS16 · Timeouts and retries</a></li></ol>
@@ -101,7 +145,7 @@ python3 labs/ambiguity.py before
 python3 labs/ambiguity.py after
 python3 labs/ambiguity.py after --dedup</code></pre>
 <p>The control accepts attempt 1 and counts one. Both failure runs say <code>attempt=1 timeout</code> and <code>attempt=2 accepted</code>; the final count is one for <code>before</code> and two for <code>after</code>. The repaired run still times out, but the final count goes back to one. If the unguarded after-commit run counts one, the experiment is not exercising its negative control. No files or processes need cleanup. These are model observations, not a live durability test.</p>
-<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="README.md">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
+<p><strong>Bridge to live evidence:</strong> With Docker and the cached PostgreSQL 17 image (see <a href="#lab-setup">setup</a>), run the following from the same directory. First predict B’s view while A has written but not committed, then predict the result when both calculate from the same old value.</p>
 <pre tabindex="0"><code>python3 labs/postgres.py isolation</code></pre>
 <p>Expect <code>uncommitted=10 rollback=10</code>, a two-session lost update (11 instead of 12) and a repair (12). This real database test adds a boundary absent from the sequential model: neither session’s private observation forces concurrency to stop. The lab owns and removes its container. <a href="#DS11">DS11</a> explains the SQL interleaving and repeats it with a snapshot conflict.</p>
 </section>
@@ -150,7 +194,7 @@ python3 labs/network.py delay
 python3 labs/network.py drop
 python3 labs/network.py refused
 python3 labs/network.py ok</code></pre>
-<p>Expect <code>reply</code>, <code>timeout</code>, <code>timeout</code>, <code>EOF</code>, <code>refused</code>, <code>reply</code>. Both before-send and refused have <code>server-effect=False</code>. <code>before</code> deliberately holds the send after connecting; <code>delay</code> holds the reply after the effect. A crash after commit but before reply can produce the latter timeout too if the caller sees silence instead of EOF. A reply in delay mode would falsify the held-response setup; an absent effect there needs investigation of thread scheduling or the send. Removing the injection restores the reply. The script closes both sockets and joins its own thread. For a separately isolated proxy test with cached images, use <code>python3 labs/components.py proxy</code> (setup in README); expect direct response, delayed proxy timeout, then successful response after removing the toxic.</p>
+<p>Expect <code>reply</code>, <code>timeout</code>, <code>timeout</code>, <code>EOF</code>, <code>refused</code>, <code>reply</code>. Both before-send and refused have <code>server-effect=False</code>. <code>before</code> deliberately holds the send after connecting; <code>delay</code> holds the reply after the effect. A crash after commit but before reply can produce the latter timeout too if the caller sees silence instead of EOF. A reply in delay mode would falsify the held-response setup; an absent effect there needs investigation of thread scheduling or the send. Removing the injection restores the reply. The script closes both sockets and joins its own thread. For a separately isolated proxy test with cached images, use <code>python3 labs/components.py proxy</code> (setup in <a href="#lab-setup">lab setup</a>); expect direct response, delayed proxy timeout, then successful response after removing the toxic.</p>
 </section>
 <section class="chapter" aria-labelledby="DS03-assess"><h3 id="DS03-assess">Transfer the result</h3>
 <p>An operator reaches the verifier but the worker times out on a commit. Can the operator conclude that the primary is down? What observation would resolve this one key?</p>
@@ -281,7 +325,7 @@ python3 labs/models.py quorums</code></pre>
 <pre tabindex="0"><code>python3 labs/models.py raft
 python3 labs/models.py raft --fault
 python3 labs/models.py raft</code></pre>
-<p>A locally appended x disappears when A fails; y commits in term 2. In the variant x was on a majority, and B commits x,y. Losing an acknowledged x in the second history falsifies the scripted election/prefix rules; this is a narrow trace, not an implementation of Raft. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>For a real isolated cluster (Docker and cached image, README), allow two minutes for <code>python3 labs/components.py etcd</code>. Predict success with one stopped member, a bounded timeout with only one survivor, then a new successful write and read after restarting the second member. The client timeout alone cannot tell whether the old proposal will commit after quorum returns. The test removes only its labeled, generated network and containers.</p>
+<p>A locally appended x disappears when A fails; y commits in term 2. In the variant x was on a majority, and B commits x,y. Losing an acknowledged x in the second history falsifies the scripted election/prefix rules; this is a narrow trace, not an implementation of Raft. The final run removes the injected change; verify it reproduces the first line. This is a deterministic model, not a service measurement; no cleanup is needed.</p><p>For a real isolated cluster (Docker and cached image, <a href="#lab-setup">lab setup</a>), allow two minutes for <code>python3 labs/components.py etcd</code>. Predict success with one stopped member, a bounded timeout with only one survivor, then a new successful write and read after restarting the second member. The client timeout alone cannot tell whether the old proposal will commit after quorum returns. The test removes only its labeled, generated network and containers.</p>
 </section>
 <section class="chapter" aria-labelledby="DS09-assess"><h3 id="DS09-assess">Transfer the result</h3>
 <p>A’s earlier x is present only on A. B and C elected B and committed y. Can A’s client treat a locally cached x response as success?</p>

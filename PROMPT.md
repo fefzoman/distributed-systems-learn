@@ -1,4 +1,4 @@
-Implement a complete, independent English course in the current distributed-systems-learn repository. Work directly in this checkout. The curriculum below is the scope. Create the lessons, exercises, runnable supporting files, tests and learning site. A curriculum alone, a plan or a collection of links is insufficient.
+Implement a complete, independent English course in the current distributed-systems-learn repository. Work directly in this checkout. Use the existing HTML reader and its lesson metadata as the scope. Create the lessons, exercises, runnable supporting files, tests and learning site. A curriculum alone, a plan or a collection of links is insufficient.
 
 ## Learner and teaching model
 
@@ -12,7 +12,7 @@ Begin with a deterministic Python model of an ambiguous acknowledgement, then a 
 
 1. Confirm the repository and inspect its instructions, status, existing curriculum, docs, tests, website and uncommitted work. Preserve unrelated work and existing stable links. If the directory has an unexpected name, check the project identity before writing. Work solely here. Do not push, publish, change sibling files or use paid services.
 2. Read available sibling courses in the same parent directory. Inspect linux/assets/design-system.css, linux/assets/theme.js, linux/05-linux-processes.html, c-learn/lessons/29-file-records.html, k8s-learn/modules/control-loop/linux-and-containers/index.html and sre-learn/assets/shell.html plus its progress behavior. These are references for visual style, teaching depth, labs and navigation. Verify paths against the actual checkout. If unavailable, use the design description below and continue independently. Respect file licenses and attribution.
-3. Preserve every module ID, subject, practical outcome and week marker below in CURRICULUM.md. If an existing curriculum differs, reconcile additively and document the mapping. Write a compact plan.md with one row per module, prerequisites, evidence, status and next action. Then begin implementation in this run.
+3. Preserve module IDs, subjects, outcomes and weeks in scripts/build.py. Use index.html as the only study path. Keep lessons and labs in the HTML reader and do not generate a second syllabus. Write a compact plan.md with one row per module, prerequisites, evidence, status and next action. Then begin implementation in this run.
 
 ## Reader and content
 
@@ -34,47 +34,6 @@ Use one ten-minute data delivery service. One opportunity is the pair (source, s
 - Run live labs only against owned, isolated disposable resources. Use fake credentials and synthetic data, bound resource use and timeouts, and clean only lab-created resources. Never prune the host, use shared clusters, expose secrets, change live cloud infrastructure or send real alerts. If a dependency is unavailable, run independent checks and record precisely what was blocked. Distinguish authored, statically checked, simulated and live verified.
 - Finish with the paths to open, a coverage table, commands run and outcomes, outstanding gaps and the next lesson. A chapter passes editorial review only if someone can explain the mechanism, predict a changed case, run the exercise and verify recovery without guessing a missing step.
 
-## Authoritative curriculum for this course
+## Course scope
 
-# Distributed systems and data reliability
-
-**distributed-systems-learn · Month 3 · 22 modules · Target depth 5/5**
-
-Explain partial failure and guarantee a single durable business effect under the tested replay conditions.
-
-**Prerequisites** · Processes, TCP, SQL, Python, container networking and the month-one C checker.
-
-**Tools** · Python, PostgreSQL, Kafka, Redis, etcd, Docker Compose, Minikube and Toxiproxy. Start with PostgreSQL and add one dependency at a time.
-
-Follow module order for the complete course. For the intensive path, complete the numbered weeks first. A plus sign marks further study.
-
-| ID | Week | Topic | Practical outcome |
-|---|---|---|---|
-| DS01 | 9 | System models and partial failure | Draw API, queue, worker, store and verifier boundaries. Identify ambiguous outcomes. |
-| DS02 | 9 | Time and ordering | Separate wall time, monotonic duration, causal ordering and logical clocks. |
-| DS03 | 9 | Network uncertainty | Compare delayed, dropped and refused requests. Explain the limits of timeout-based failure detection. |
-| DS04 | 9 | Consistency | Test stale reads, read-your-writes and monotonic reads against a delayed replica model. |
-| DS05 | 9 | CAP and PACELC | Defend a choice during a partition and a separate latency trade-off in normal operation. |
-| DS06 | 9 | Replication | Compare synchronous and asynchronous acknowledgement and measure lag after a write. |
-| DS07 | + | Partitioning and sharding | Choose a key, provoke skew and design rebalancing without losing identity. |
-| DS08 | + | Quorums and consensus | Calculate intersecting replica sets and explain which additional guarantees the protocol needs. |
-| DS09 | + | Raft and leader election | Trace terms, log replication, majority commit and the effect of losing quorum in etcd. |
-| DS10 | 10 | Locks, leases and fencing | Pause a worker across lease expiry and reject its stale write with a version check. |
-| DS11 | 10 | Transactions and isolation | Reproduce an anomaly in two PostgreSQL sessions. Compare isolation, locking and retry choices. |
-| DS12 | + | 2PC and sagas | Trace a coordinator failure and design a compensating operation for a multi-service workflow. |
-| DS13 | 10 | Message delivery | Compare acknowledgement before and after commit. Trace Kafka offsets and consumer redelivery. |
-| DS14 | 10 | Idempotency | Enforce a stable business key. Return identical results on retries and surface payload conflicts. |
-| DS15 | 10 | Outbox and CDC | Commit state and publication intent together. Test redelivery at the downstream consumer. |
-| DS16 | 9 | Timeouts and retries | Propagate a total deadline, cap attempts and randomize backoff. Classify permanent errors. |
-| DS17 | 11 | Backpressure | Bound a queue and worker pool. Measure refusal, queue age and cancellation under saturation. |
-| DS18 | 11 | Circuit breakers and bulkheads | Isolate dependency pools and compare closed, open and half-open recovery. |
-| DS19 | 11 | Cascading failures | Quantify retry amplification and prevent a slow dependency from exhausting healthy capacity. |
-| DS20 | 10 | Integrity and replay | Reconcile source keys, multiplicities and amounts. Repair missing intervals without erasing historical misses. |
-| DS21 | 10 | Backup and restoration | Restore a clean target, replay retained inputs and measure verified recovery time and lost data. |
-| DS22 | 12 | Resilience testing | Inject one failure at a time, then combine two. Capture the control, stop rule, mitigation and retest. |
-
-## Integrated lab
-
-Build a Python API, queue, bounded workers, PostgreSQL ledger, object output and independent verifier. Kill a worker after commit. Retry three of ten IDs, submit a conflict and restore to a separate target. Repeat with lag or an expired lease.
-
-**Pass criteria** · Show one effect per valid key, ten outputs totaling 55 for inputs 1–10, one explicit conflict and no additional effects after replay. Measure recovery and document effects outside the transaction.
+Keep the full and intensive routes in the existing reader. Check each authored lesson against the corresponding entry in `scripts/build.py`. Preserve the integrated project and all acceptance criteria.
